@@ -2,7 +2,7 @@
 
 **Prototipo de alerta sísmica temprana en AWS, validado con los registros reales del sismo de magnitud 7,4 del 10 de agosto de 2026 en Colombia.**
 
-![Pruebas](https://github.com/OWNER/sismoalerta/actions/workflows/pruebas.yml/badge.svg)
+![Pruebas](https://github.com/pipesoto75/sismoalerta/actions/workflows/pruebas.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Licencia](https://img.shields.io/badge/licencia-MIT-green)
 ![Estado](https://img.shields.io/badge/estado-prototipo%20acad%C3%A9mico-orange)
@@ -66,7 +66,7 @@ Decisiones de diseño y alternativas descartadas en [docs/arquitectura.md](docs/
 Requisitos: Python 3.10 o superior y Git.
 
 ```bash
-git clone https://github.com/OWNER/sismoalerta.git
+git clone https://github.com/pipesoto75/sismoalerta.git
 cd sismoalerta
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
