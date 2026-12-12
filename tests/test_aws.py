@@ -1,0 +1,40 @@
+"""Prueba del servicio de detección contra AWS simulado con moto (sin cuenta real)."""
+import os, json, time
+import boto3, numpy as np
+from moto import mock_aws
+from sismoalerta import sintetico as S, estaciones as E
+from sismoalerta.formato import a_miniseed
+from sismoalerta.servicio_detector import Servicio
+
+T0 = 1_786_000_000.0
+
+
+@mock_aws
+def test_servicio_publica_sismo(tmp_path):
+    os.environ["AWS_DEFAULT_REGION"] = "us-east-1"
+    kin = boto3.client("kinesis"); kin.create_stream(StreamName="sa", ShardCount=1)
+    ddb = boto3.client("dynamodb")
+    ddb.create_table(TableName="sismos", BillingMode="PAY_PER_REQUEST",
+                     KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}, {"AttributeName": "sk", "KeyType": "RANGE"}],
+                     AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}, {"AttributeName": "sk", "AttributeType": "S"}])
+    est = S.red_sintetica(n=12, semilla=3)
+    sens = {k: 1.5e9 for k in est}      # cuentas por m/s, típico de un sismómetro de banda ancha
+    ruta = tmp_path / "est.csv"; E.guardar(ruta, est, sens)
+    sismo = (T0 + 40, 4.93, -76.17, 90.0, 5.6)
+    srv = Servicio("sa", "default", "sismos", str(ruta), region="us-east-1", reloj=lambda: reloj[0])
+    srv._iniciar_iteradores("TRIM_HORIZON")
+    sen = {k: S.senal(v, sismo, T0, 120.0, semilla=i) for i, (k, v) in enumerate(est.items())}
+    reloj = [T0]; publicado = None
+    for i in range(0, 12000, 100):           # paquetes de 1 s
+        for k, x in sen.items():
+            red, sta = k.split(".")
+            kin.put_record(StreamName="sa", PartitionKey=k,
+                           Data=a_miniseed(red, sta, "00", "HHZ", T0 + i / 100, 100.0, np.round(x[i:i + 100] * sens[k])))
+        reloj[0] = T0 + (i + 100) / 100 + 0.2
+        s = srv.ciclo()
+        if s and publicado is None:
+            publicado = s.a_dict()
+    assert publicado is not None
+    items = boto3.resource("dynamodb").Table("sismos").scan()["Items"]
+    assert items and items[0]["oficial"] is False
+    assert abs(float(publicado["lat"]) - 4.93) < 0.3 and abs(float(publicado["lon"]) + 76.17) < 0.3

@@ -1,0 +1,13 @@
+[project]
+name = "sismoalerta"
+version = "0.3.0"
+description = "Prototipo de alerta sísmica temprana en AWS"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Andrés Felipe Soto Valencia", email = "andresfelipe.soto@utp.edu.co" }]
+dependencies = ["obspy>=1.4", "numpy", "scipy", "boto3"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

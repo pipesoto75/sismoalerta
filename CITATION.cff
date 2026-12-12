@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "Si usas este software, por favor cítalo así."
+title: "SismoAlerta: prototipo de alerta sísmica temprana en AWS"
+abstract: >-
+  Prototipo académico de alerta sísmica temprana sobre AWS, validado con los registros reales
+  del sismo de magnitud 7,4 del 10 de agosto de 2026 en Colombia.
+authors:
+  - family-names: "Soto Valencia"
+    given-names: "Andrés Felipe"
+    affiliation: "Universidad Tecnológica de Pereira"
+    email: "andresfelipe.soto@utp.edu.co"
+version: 0.3.0
+date-released: 2026-12-11
+license: MIT
+keywords:
+  - alerta sísmica temprana
+  - earthquake early warning
+  - sismología
+  - AWS
+  - Colombia
+references:
+  - type: data
+    title: "Red Sismológica Nacional de Colombia"
+    authors:
+      - name: "Servicio Geológico Colombiano"
+    doi: "10.7914/SN/CM"
+    year: 1993

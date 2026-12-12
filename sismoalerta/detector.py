@@ -1,0 +1,120 @@
+"""Detector de onda P por estación, en streaming y con estado.
+
+Cada paquete de muestras continúa el filtro, el STA/LTA recursivo y la integración
+a desplazamiento donde quedó el paquete anterior: no se reprocesa la señal vieja.
+Por eso este detector debe correr en un servicio de larga duración (Fargate), no en Lambda.
+"""
+from dataclasses import dataclass, field
+import numpy as np
+from scipy.signal import butter, sosfilt, sosfilt_zi, lfilter
+from . import config as C
+
+
+@dataclass
+class Deteccion:
+    estacion: str
+    lat: float
+    lon: float
+    tiempo: float              # epoch (s) de la llegada de la onda P
+    razon: float               # STA/LTA en el disparo
+    pd: float = 0.0            # desplazamiento máximo (m) tras la P, se actualiza
+    pd_completo: bool = False  # True cuando ya pasaron PD_VENTANA_S
+
+
+@dataclass
+class EstadoEstacion:
+    estacion: str
+    lat: float
+    lon: float
+    fs: float
+    sos_det: np.ndarray = field(init=False)
+    sos_hp: np.ndarray = field(init=False)
+    zi_det: np.ndarray = field(init=False)
+    zi_hp1: np.ndarray = field(init=False)
+    zi_hp2: np.ndarray = field(init=False)
+    sta: float = 0.0
+    lta: float = 0.0
+    n: int = 0                         # muestras procesadas
+    disparado: bool = False
+    desp_acum: float = 0.0             # integral de la velocidad
+    t_fin: float | None = None         # tiempo de la última muestra procesada
+    activa: Deteccion | None = None
+    pendientes: list = field(default_factory=list)   # detecciones cuyo Pd aún se está midiendo
+
+    def __post_init__(self):
+        self.sos_det = butter(4, C.BANDA, btype="bandpass", fs=self.fs, output="sos")
+        self.sos_hp = butter(2, 0.075, btype="highpass", fs=self.fs, output="sos")
+        self.zi_det = None
+        self.zi_hp1 = None
+        self.zi_hp2 = None
+
+
+class Detector:
+    """Mantiene el estado de todas las estaciones y devuelve detecciones nuevas o actualizadas."""
+
+    def __init__(self, estaciones: dict):
+        # estaciones: {"CM.PER": (lat, lon), ...}
+        self.coords = estaciones
+        self.estado: dict[str, EstadoEstacion] = {}
+
+    def procesar(self, estacion: str, t0: float, fs: float, datos: np.ndarray):
+        """Procesa un paquete de velocidad vertical (m/s) que empieza en t0 (epoch s).
+
+        Devuelve una lista de detecciones nuevas o cuyo Pd cambió."""
+        if estacion not in self.coords:
+            return []
+        e = self.estado.get(estacion)
+        if e is None or abs(e.fs - fs) > 1e-6:
+            lat, lon = self.coords[estacion]
+            e = self.estado[estacion] = EstadoEstacion(estacion, lat, lon, fs)
+        x = np.asarray(datos, dtype=float)
+        if e.t_fin is not None and t0 - e.t_fin > 2.0 / fs + 1.0:
+            # hueco de más de 1 s en la señal: se reinicia el estado para no detectar el salto
+            lat, lon = self.coords[estacion]
+            e = self.estado[estacion] = EstadoEstacion(estacion, lat, lon, fs)
+        if e.zi_det is None:
+            e.zi_det = sosfilt_zi(e.sos_det) * x[0]
+            e.zi_hp1 = sosfilt_zi(e.sos_hp) * x[0]
+            e.zi_hp2 = sosfilt_zi(e.sos_hp) * 0.0
+        y, e.zi_det = sosfilt(e.sos_det, x, zi=e.zi_det)
+
+        # STA/LTA recursivo con estado (misma recursión que obspy.signal.trigger.recursive_sta_lta)
+        cs, cl = 1.0 / (C.STA_S * fs), 1.0 / (C.LTA_S * fs)
+        y2 = y * y
+        sta, zs = lfilter([cs], [1, -(1 - cs)], y2, zi=[(1 - cs) * e.sta])
+        lta, zl = lfilter([cl], [1, -(1 - cl)], y2, zi=[(1 - cl) * e.lta])
+        e.sta, e.lta = float(sta[-1]), float(lta[-1])
+        idx = e.n + np.arange(x.size)
+        razon = np.where((idx >= C.CALENTAMIENTO_S * fs) & (lta > 0), sta / np.maximum(lta, 1e-30), 0.0)
+
+        # desplazamiento para Pd: pasa altos -> integración -> pasa altos
+        v, e.zi_hp1 = sosfilt(e.sos_hp, x, zi=e.zi_hp1)
+        d = e.desp_acum + np.cumsum(v) / fs
+        e.desp_acum = float(d[-1])
+        d, e.zi_hp2 = sosfilt(e.sos_hp, d, zi=e.zi_hp2)
+
+        t = t0 + np.arange(x.size) / fs
+        salida = []
+        for k in range(x.size):
+            reciente = e.activa is not None and t[k] - e.activa.tiempo < C.BLOQUEO_S
+            if not e.disparado and not reciente and razon[k] > C.UMBRAL_ON:
+                e.disparado = True
+                e.activa = Deteccion(estacion, e.lat, e.lon, float(t[k]), float(razon[k]))
+                e.pendientes.append(e.activa)
+                salida.append(e.activa)
+            elif e.disparado and razon[k] < C.UMBRAL_OFF and (e.activa is None or t[k] >= e.activa.tiempo + C.PD_VENTANA_S):
+                e.disparado = False
+        for a in list(e.pendientes):
+            m = (t >= a.tiempo) & (t <= a.tiempo + C.PD_VENTANA_S)
+            if m.any():
+                nuevo = max(a.pd, float(np.max(np.abs(d[m]))))
+                if nuevo > a.pd:
+                    a.pd = nuevo
+                    if a not in salida:
+                        salida.append(a)
+            if t[-1] >= a.tiempo + C.PD_VENTANA_S:
+                a.pd_completo = True
+                e.pendientes.remove(a)
+        e.n += x.size
+        e.t_fin = float(t[-1])
+        return salida

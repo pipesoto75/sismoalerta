@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+datos/10ago/
+*.pyc
+.venv/
+cdk.out/
+.env
+*.pem
+.aws/
+node_modules/
+.DS_Store
