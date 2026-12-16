@@ -1,76 +1,77 @@
-@import "@fontsource-variable/inter/wght.css";
-@import "@fontsource-variable/space-grotesk/wght.css";
-@import "@fontsource-variable/jetbrains-mono/wght.css";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-sans/700.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  html { scroll-padding-top: 88px; color-scheme: dark; -webkit-tap-highlight-color: transparent; }
-  body { @apply min-h-screen bg-noche font-sans text-[16px] leading-relaxed text-hueso antialiased; }
-  ::selection { @apply bg-magma text-noche; }
-  :focus-visible { @apply outline outline-2 outline-offset-2 outline-magma; }
-  h1, h2, h3, h4 { @apply font-display font-semibold tracking-tight; }
-  .num { font-variant-numeric: tabular-nums; }
+  html { scroll-padding-top: 72px; color-scheme: dark; -webkit-tap-highlight-color: transparent; }
+  body { @apply min-h-screen bg-noche font-sans text-[15px] leading-relaxed text-hueso antialiased; }
+  ::selection { @apply bg-magma text-white; }
+  :focus-visible { @apply outline outline-2 outline-offset-2 outline-onda; }
+  h1, h2, h3, h4 { @apply font-display font-semibold tracking-[-0.015em]; }
+  .num, .dato { font-variant-numeric: tabular-nums; }
 }
 
 @layer components {
   .container-x { @apply mx-auto w-full max-w-6xl px-5; }
-  .eyebrow { @apply font-mono text-[13px] font-medium uppercase tracking-[0.18em] text-magma; }
-  .eyebrow-onda { @apply font-mono text-[13px] font-medium uppercase tracking-[0.18em] text-onda; }
-  .h-hero { @apply font-display text-[clamp(2.5rem,7vw,5.25rem)] font-semibold leading-[0.98] tracking-[-0.03em]; }
-  .h-section { @apply font-display text-[clamp(2rem,4.6vw,3.25rem)] font-semibold leading-[1.05] tracking-tight; }
+  /* antetítulo: rojo, en altas y bajas, con un filete corto delante (no mayúsculas espaciadas) */
+  .eyebrow { @apply inline-flex items-center gap-2 text-[13.5px] font-semibold text-magma before:h-px before:w-6 before:bg-magma; }
+  .eyebrow-onda { @apply inline-flex items-center gap-2 text-[13.5px] font-semibold text-onda before:h-px before:w-6 before:bg-onda; }
+  .h-hero { @apply font-display text-[clamp(2.3rem,5.6vw,4rem)] font-semibold leading-[1.02] tracking-[-0.025em]; }
+  .h-section { @apply font-display text-[clamp(1.75rem,3.6vw,2.6rem)] font-semibold leading-[1.08] tracking-[-0.02em]; }
   .muted { @apply text-hueso/65; }
   .btn {
-    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md bg-magma px-5 py-3 text-[15px] font-semibold text-noche
-      transition duration-200 hover:bg-hueso active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-hueso px-4 py-2 text-[14.5px] font-semibold text-noche
+      transition-colors duration-150 hover:bg-white disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-alerta {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-magma px-4 py-2 text-[14.5px] font-semibold text-white
+      transition-colors duration-150 hover:bg-[#F04A3C] disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-o {
-    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md border border-hueso/25 px-5 py-3 text-[15px] font-semibold
-      text-hueso transition duration-200 hover:border-magma hover:text-hueso active:scale-[.98];
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-borde px-4 py-2 text-[14.5px] font-medium
+      text-hueso transition-colors duration-150 hover:border-hueso/40 hover:bg-hueso/[0.04] disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-onda {
-    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md border border-onda/50 px-5 py-3 text-[15px] font-semibold
-      text-onda transition duration-200 hover:bg-onda hover:text-noche active:scale-[.98];
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-onda/45 px-4 py-2 text-[14.5px] font-medium
+      text-onda transition-colors duration-150 hover:bg-onda/10 disabled:opacity-50;
   }
-  .card { @apply relative rounded-xl border border-hueso/10 bg-basalto/50 p-5 backdrop-blur-sm; }
-  .card-hover { @apply transition duration-300 hover:border-hueso/25; }
-  .tag { @apply inline-flex items-center gap-1.5 rounded-full border border-hueso/15 px-3 py-1 font-mono text-[13px] text-hueso/80; }
-  .tag-magma { @apply inline-flex items-center gap-1.5 rounded-full border border-magma/50 bg-magma/10 px-3 py-1 font-mono text-[13px] text-magma; }
-  .tag-onda { @apply inline-flex items-center gap-1.5 rounded-full border border-onda/40 bg-onda/10 px-3 py-1 font-mono text-[13px] text-onda; }
-  .label { @apply font-mono text-[13px] uppercase tracking-[0.14em] text-hueso/55; }
-  .rule { @apply h-px w-full bg-gradient-to-r from-transparent via-hueso/15 to-transparent; }
-  .dato { @apply font-mono font-semibold tabular-nums tracking-tight; }
+  .card { @apply relative rounded-md border border-borde bg-basalto p-5; }
+  .panel { @apply rounded-md border border-borde bg-basalto; }
+  .card-hover { @apply transition-colors duration-200 hover:border-hueso/25; }
+  .tag { @apply inline-flex items-center gap-1.5 rounded border border-borde px-2 py-0.5 text-[12.5px] text-hueso/75; }
+  .tag-magma { @apply inline-flex items-center gap-1.5 rounded border border-magma/50 px-2 py-0.5 text-[12.5px] font-medium text-magma; }
+  .tag-onda { @apply inline-flex items-center gap-1.5 rounded border border-onda/45 px-2 py-0.5 text-[12.5px] font-medium text-onda; }
+  .label { @apply text-[12.5px] font-medium text-hueso/55; }
+  .rule { @apply h-px w-full bg-borde; }
+  .dato { @apply font-mono font-medium; }
+  .control { @apply w-full accent-[#E5392B]; }
+  .seccion { @apply border-b border-borde px-4 py-4; }
+  .titulo-seccion { @apply flex items-center justify-between text-[12.5px] font-semibold uppercase tracking-[0.06em] text-hueso/50; }
 }
 
-/* Rejilla de fondo con máscara: da textura sin ruido visual */
-.fondo-rejilla {
-  background-image:
-    linear-gradient(to right, rgb(242 238 230 / 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(242 238 230 / 0.045) 1px, transparent 1px);
-  background-size: 56px 56px;
-  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 75%);
-}
-
-/* Resplandor que sigue al cursor sobre las tarjetas (variables --x y --y desde JS) */
-.resplandor::before {
-  content: "";
-  position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s;
-  background: radial-gradient(380px circle at var(--x, 50%) var(--y, 50%), rgb(255 85 51 / 0.09), transparent 45%);
-}
-.resplandor:hover::before { opacity: 1; }
-
-/* Trazo de sismógrafo animado en el logo y el héroe */
+.fondo-rejilla { background-image: none; }
+.resplandor::before { content: none; }
 @keyframes trazo { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .trazo { stroke-dasharray: 1; stroke-dashoffset: 1; animation: trazo 2.2s cubic-bezier(.6,.1,.2,1) forwards; }
-
-/* Franjas diagonales para la alerta preliminar (estado sin color nuevo) */
-.franjas {
-  background-image: repeating-linear-gradient(-45deg, rgb(255 85 51 / 0.16) 0 14px, transparent 14px 28px);
-}
+.franjas { background-image: repeating-linear-gradient(-45deg, rgb(229 57 43 / 0.12) 0 12px, transparent 12px 24px); }
+.sin-scroll::-webkit-scrollbar { display: none; }
+.sin-scroll { scrollbar-width: none; }
+.delgado::-webkit-scrollbar { width: 8px; }
+.delgado::-webkit-scrollbar-thumb { background: #2A2E35; border-radius: 4px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   .trazo { stroke-dashoffset: 0; }
 }
+
+/* visor de sismogramas (uPlot) */
+.sismograma .u-select { background: rgba(236, 236, 232, 0.08); }
+.sismograma .u-cursor-x { border-right: 1px dashed rgba(236, 236, 232, 0.35) !important; }
+.sismograma .u-cursor-y { display: none; }

@@ -53,3 +53,37 @@ def test_admin_exige_clave_y_lista_conexiones():
     assert r["statusCode"] == 200 and datos["conexiones"][0]["id"] == "XYZ123"
     ev = {"rawPath": "/admin/prueba", "requestContext": {"http": {"method": "POST"}}, "headers": {"x-clave-admin": "secreta"}}
     assert json.loads(admin.handler(ev, None)["body"])["enviada"] is True
+
+
+@mock_aws
+def test_simulacro_valida_y_programa_el_origen():
+    _tablas()
+    admin = importlib.reload(importlib.import_module("admin"))
+    v = {"v": 1, "t": 12.5, "preliminar": True, "lat": 4.9, "lon": -76.3, "prof": None, "mag": None, "n": 1,
+         "cuenta": {"Pereira": 9.1, "Narnia": 3}}
+    cuerpo = {"lat": 4.86, "lon": -76.26, "prof": 116, "mag": 7.4, "nombre": "Prueba", "versiones": [v], "extra": "x"}
+    ev = {"rawPath": "/admin/simulacro", "requestContext": {"http": {"method": "POST"}}, "headers": {"x-clave-admin": "secreta"},
+          "body": json.dumps(cuerpo)}
+    t = time.time()
+    r = json.loads(admin.handler(ev, None)["body"])
+    assert r["enviado"] is True and r["id"].startswith("simulacro-") and 1.5 < r["origen"] - t < 3
+    d = admin.validar_simulacro(cuerpo)
+    assert "extra" not in d and d["versiones"][0]["cuenta"] == {"Pereira": 9.1}
+    cuerpo["mag"] = 15
+    ev["body"] = json.dumps(cuerpo)
+    assert admin.handler(ev, None)["statusCode"] == 400
+
+
+@mock_aws
+def test_repeticion_del_10_de_agosto():
+    _tablas()
+    admin = importlib.reload(importlib.import_module("admin"))
+    t = time.time()
+    d = admin.validar_simulacro({"repeticion": "10ago", "antes": 60})
+    assert d["repeticion"] == "10ago" and d["versiones"] == [] and d["mag"] == 7.4 and d["id"].startswith("repeticion-")
+    assert 61 < d["origen"] - t < 63
+    for malo in ({"repeticion": "otro"}, {"repeticion": "10ago", "antes": 5000}):
+        try:
+            admin.validar_simulacro(malo); assert False
+        except ValueError:
+            pass

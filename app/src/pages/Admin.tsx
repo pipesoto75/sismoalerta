@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { URL_API } from "../hooks/SismoAlerta";
 import { Icon } from "../components/Icon";
-import { Mapa } from "../components/Mapa";
+import { MapaMonitor } from "../components/MapaMonitor";
+import { Simulador } from "../components/Simulador";
+import type { Escenario } from "../lib/escenario";
+import type { VersionGrabada } from "../lib/simulacion";
 import { fmt } from "../components/ui";
 
 interface Conexion {
@@ -35,6 +38,7 @@ export default function Admin() {
   const [encuadre, setEncuadre] = useState<"eje" | "colombia">("eje");
   const [confirmar, setConfirmar] = useState(false);
   const [envio, setEnvio] = useState("");
+  const [pestana, setPestana] = useState<"publico" | "simulador">("publico");
   const autenticado = !!datos;
 
   const pedir = useCallback(async (signal?: AbortSignal) => {
@@ -77,6 +81,24 @@ export default function Admin() {
     } catch {
       setEnvio("No se pudo enviar.");
     }
+  };
+
+  const enviarSimulacro = async (e: Escenario, versiones: VersionGrabada[]) => {
+    const r = await fetch(`${api.replace(/\/$/, "")}/admin/simulacro`, {
+      method: "POST", headers: { "x-clave-admin": clave, "content-type": "application/json" },
+      body: JSON.stringify({ ...e, nombre: e.nombre ?? "Simulacro", versiones }),
+    });
+    const j = await r.json();
+    return j.enviado ? `Simulacro enviado (${j.id}). Empieza en 2 s.` : `No se pudo enviar: ${j.error ?? r.status}`;
+  };
+
+  const enviarRepeticion = async (antes: number) => {
+    const r = await fetch(`${api.replace(/\/$/, "")}/admin/simulacro`, {
+      method: "POST", headers: { "x-clave-admin": clave, "content-type": "application/json" },
+      body: JSON.stringify({ repeticion: "10ago", antes }),
+    });
+    const j = await r.json();
+    return j.enviado ? `Repetición enviada. El sismo empieza en ${antes + 2} s.` : `No se pudo enviar: ${j.error ?? r.status}`;
   };
 
   const resumen = useMemo(() => {
@@ -128,8 +150,31 @@ export default function Admin() {
 
   const r = resumen;
   const hace = (t: number) => { const s = Math.max(0, datos!.ahora - t); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min`; };
+  const pestanas = (
+    <div className="flex h-full items-stretch gap-1" role="tablist">
+      {([["publico", "Público en vivo"], ["simulador", "Simular un sismo"]] as const).map(([k, txt]) => (
+        <button key={k} type="button" role="tab" aria-selected={pestana === k} onClick={() => setPestana(k)}
+          className={`border-b-2 px-3 text-[14px] font-medium ${pestana === k ? "border-magma text-hueso" : "border-transparent text-hueso/60 hover:text-hueso"}`}>{txt}</button>
+      ))}
+    </div>
+  );
+  if (pestana === "simulador") {
+    return (
+      <>
+        <div className="flex h-[53px] items-stretch justify-between gap-3 border-b border-borde px-4">
+          <div className="flex items-center gap-4">
+            <p className="self-center text-[13.5px] text-hueso/60">{r.vivos.length} teléfonos conectados</p>
+            <Repetir enviar={enviarRepeticion} />
+          </div>
+          {pestanas}
+        </div>
+        <Simulador enviarATodos={enviarSimulacro} alto="lg:h-[calc(100dvh-56px-53px-var(--franja,0px))]" />
+      </>
+    );
+  }
   return (
-    <section className="mx-auto w-full max-w-[1500px] px-5 pb-16 pt-8">
+    <section className="mx-auto w-full max-w-[1500px] px-5 pb-16 pt-6">
+      <div className="mb-6 flex h-11 justify-end border-b border-borde">{pestanas}</div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">Panel de la charla · en vivo</p>
@@ -139,14 +184,15 @@ export default function Admin() {
           </p>
         </div>
         <div className="flex flex-col items-end gap-2">
-          <button type="button" className={confirmar ? "btn bg-hueso" : "btn"} onClick={enviarPrueba}>
+          <Repetir enviar={enviarRepeticion} grande />
+          <button type="button" className={confirmar ? "btn-o" : "btn-o"} onClick={enviarPrueba}>
             <Icon nombre="sirena" />{confirmar ? "¿Seguro? Toque otra vez" : "Alerta de prueba a todos"}
           </button>
           {envio && <span className="font-mono text-[13px] text-hueso/60">{envio}</span>}
         </div>
       </div>
 
-      <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-hueso/10 bg-hueso/10 md:grid-cols-3 xl:grid-cols-6">
+      <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-borde bg-hueso/10 md:grid-cols-3 xl:grid-cols-6">
         {[
           ["Conectados", String(r.vivos.length), ""],
           ["Con sonido", String(r.sonido), r.vivos.length ? `${Math.round((100 * r.sonido) / r.vivos.length)} %` : ""],
@@ -165,7 +211,7 @@ export default function Admin() {
 
       <div className="mt-6 grid gap-5 xl:grid-cols-[1fr_1.15fr]">
         <div className="card self-start overflow-hidden p-0 xl:sticky xl:top-20">
-          <div className="flex items-center justify-between border-b border-hueso/10 px-4 py-3">
+          <div className="flex items-center justify-between border-b border-borde px-4 py-3">
             <p className="label">Dónde están</p>
             <div className="flex gap-1">
               {(["eje", "colombia"] as const).map((e) => (
@@ -174,10 +220,10 @@ export default function Admin() {
               ))}
             </div>
           </div>
-          <Mapa encuadre={encuadre} puntos={r.vivos.filter((c) => c.lat !== undefined && c.lon !== undefined)
+          <MapaMonitor encuadre={encuadre} className="h-[520px]" key={encuadre} puntos={r.vivos.filter((c) => c.lat !== undefined && c.lon !== undefined)
             .map((c) => ({ id: c.id, lat: c.lat!, lon: c.lon!, alerta: !!r.ultima && c.alerta?.id === r.ultima }))}
             titulo="Teléfonos conectados que compartieron su ubicación aproximada" />
-          <div className="flex gap-4 border-t border-hueso/10 px-4 py-3 text-[13px] text-hueso/70">
+          <div className="flex gap-4 border-t border-borde px-4 py-3 text-[13px] text-hueso/70">
             <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-onda" />Conectado</span>
             <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-magma" />Recibió la última alerta</span>
           </div>
@@ -206,7 +252,7 @@ export default function Admin() {
 
           <div className="card overflow-x-auto p-0">
             <table className="w-full min-w-[640px] text-left text-[14px]">
-              <thead className="border-b border-hueso/10">
+              <thead className="border-b border-borde">
                 <tr className="label">
                   {["Teléfono", "Lugar", "Sonido", "Alerta", "Cuenta", "Retraso", "Visto"].map((h) => <th key={h} className="px-4 py-3 font-normal">{h}</th>)}
                 </tr>
@@ -231,5 +277,36 @@ export default function Admin() {
       </div>
       <p className="mt-6 text-[13px] text-hueso/45">Datos efímeros: cada registro se borra 3 horas después de conectarse. No hay nombres ni números de teléfono.</p>
     </section>
+  );
+}
+
+/**
+ * Repetir el 10 de agosto en todos los teléfonos: el monitor salta a esa mañana unos segundos antes de las 07:34 y
+ * reproduce lo que registró cada estación; la alerta sale cuando el detector la emitió con esos datos.
+ */
+function Repetir({ enviar, grande = false }: { enviar: (antes: number) => Promise<string>; grande?: boolean }) {
+  const [antes, setAntes] = useState(60);
+  const [confirmar, setConfirmar] = useState(false);
+  const [estado, setEstado] = useState<string | null>(null);
+  useEffect(() => { if (!confirmar) return; const x = setTimeout(() => setConfirmar(false), 4000); return () => clearTimeout(x); }, [confirmar]);
+  const tocar = async () => {
+    if (!confirmar) { setConfirmar(true); return; }
+    setConfirmar(false); setEstado("Enviando…");
+    try { setEstado(await enviar(antes)); } catch { setEstado("No se pudo conectar con la API."); }
+  };
+  return (
+    <div className={`flex items-center gap-2 ${grande ? "flex-wrap justify-end" : ""}`}>
+      <label className="flex items-center gap-1.5 text-[13px] text-hueso/60">
+        Empezar
+        <select value={antes} onChange={(e) => setAntes(Number(e.target.value))} className="rounded-md border border-borde bg-noche px-2 py-1 font-mono text-[13px] text-hueso">
+          {[20, 30, 60, 90, 120].map((x) => <option key={x} value={x}>{x} s</option>)}
+        </select>
+        antes
+      </label>
+      <button type="button" onClick={tocar} className={`btn-alerta ${grande ? "" : "min-h-[34px] px-3 py-1 text-[13.5px]"}`}>
+        <Icon nombre="historial" className="h-4 w-4" />{confirmar ? "¿Seguro? Toque otra vez" : "Repetir el 10 de agosto en todos"}
+      </button>
+      {estado && <span className="text-[12.5px] text-hueso/60">{estado}</span>}
+    </div>
   );
 }

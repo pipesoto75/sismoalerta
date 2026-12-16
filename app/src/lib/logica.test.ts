@@ -151,3 +151,66 @@ describe("cuenta en la ubicación del usuario", () => {
     expect(modeloS({ origen: 0, lat: 4.9, lon: -76.3, prof_km: null }, puntos.Pereira)).toBeGreaterThan(0);
   });
 });
+
+import { simularEscenario, intensidadEnElTiempo, PRESETS } from "./escenario";
+import { mmiDesdePga, pgaYoungs, colorIntensidad } from "./intensidad";
+
+describe("simulador de sismos", () => {
+  it("el 10 de agosto simulado se parece al real: preliminar ~16 s, intensidad VI–VII cerca del epicentro", () => {
+    const r = simularEscenario(PRESETS[0]);
+    expect(r.versiones[0].preliminar).toBe(true);
+    expect(r.primeraAlerta!).toBeGreaterThan(14);
+    expect(r.primeraAlerta!).toBeLessThan(18.5);
+    expect(Math.round(r.mmiMax)).toBeGreaterThanOrEqual(6);
+    expect(Math.round(r.mmiMax)).toBeLessThanOrEqual(7);
+  });
+  it("ninguna versión simulada promete más tiempo que el real", () => {
+    for (const p of PRESETS) {
+      const r = simularEscenario(p);
+      for (const v of r.versiones) for (const c of r.ciudades) {
+        const real = c.ts - v.t;
+        if (real > 0) expect(v.cuenta[c.nombre]!).toBeLessThanOrEqual(real);
+      }
+    }
+  });
+  it("un sismo pequeño y lejano no genera alerta", () => {
+    const r = simularEscenario({ lat: 12.5, lon: -72, prof: 30, mag: 4.0 });
+    expect(r.versiones.length).toBe(0);
+  });
+  it("la intensidad crece con la magnitud y baja con la distancia", () => {
+    expect(pgaYoungs(7, 50, 30)).toBeGreaterThan(pgaYoungs(6, 50, 30));
+    expect(pgaYoungs(7, 50, 30)).toBeGreaterThan(pgaYoungs(7, 150, 30));
+    expect(mmiDesdePga(980)).toBeGreaterThan(8);
+    expect(colorIntensidad(1)).toBe("#5c636d");
+    const s = { tp: 10, ts: 18, mmi: 6 };
+    expect(intensidadEnElTiempo(s, 5, 8)).toBe(1);
+    expect(intensidadEnElTiempo(s, 20, 8)).toBe(6);
+    expect(intensidadEnElTiempo(s, 14, 8)).toBeLessThan(6);
+  });
+  it("los mensajes de un simulacro del panel se validan", () => {
+    const r = simularEscenario(PRESETS[0]);
+    const m = leerMensaje(JSON.stringify({ tipo: "simulacro", id: "simulacro-1", origen: 100, nombre: "x", lat: 4.8, lon: -76, prof: 116, mag: 7.4, versiones: r.versiones }));
+    expect(m && m.tipo === "simulacro" && m.versiones.length).toBe(r.versiones.length);
+    expect(leerMensaje(JSON.stringify({ tipo: "estaciones", t: 1, e: { "CM.PAL": [55, 120.5] } }))).toMatchObject({ e: { "CM.PAL": { mmi: 5.5, pga: 120.5 } } });
+  });
+});
+
+describe("repetición del 10 de agosto", () => {
+  it("acepta el mensaje de repetición sin versiones y rechaza otros nombres", async () => {
+    const { leerMensaje } = await import("./mensajes");
+    const base = { tipo: "simulacro", id: "repeticion-1", origen: 100, nombre: "10 de agosto de 2026", lat: 4.86, lon: -76.26, prof: 116, mag: 7.4, versiones: [] };
+    expect(leerMensaje(JSON.stringify({ ...base, repeticion: "10ago" }))).toMatchObject({ tipo: "simulacro", repeticion: "10ago" });
+    expect(leerMensaje(JSON.stringify({ ...base, repeticion: "otro" }))).toBeNull();
+    expect(leerMensaje(JSON.stringify(base))).toBeNull();
+  });
+  it("las estaciones están en calma antes del origen y se encienden cerca del epicentro después", async () => {
+    const { registrosEn } = await import("./repeticion");
+    const d = (await import("../data/repeticion.json")).default;
+    const antes = registrosEn(d, -30), despues = registrosEn(d, 30);
+    const max = (r: Record<string, number>) => Math.max(...Object.values(r));
+    expect(Object.keys(antes.mmi).length).toBeGreaterThan(100);
+    expect(max(antes.pga)).toBeLessThan(5);
+    expect(max(despues.pga)).toBeGreaterThan(50);
+    expect(max(despues.mmi)).toBeGreaterThan(5);
+  });
+});

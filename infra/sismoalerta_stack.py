@@ -45,7 +45,7 @@ class SismoAlertaStack(Stack):
                                               operating_system_family=ecs.OperatingSystemFamily.LINUX))
         contenedor = tarea.add_container("detector",
                             image=ecs.ContainerImage.from_asset(RAIZ, platform=Platform.LINUX_AMD64,
-                                                               exclude=["infra", ".git", ".venv", "docs", "tests", "web", "datos/10ago"]),
+                                                               exclude=["infra", ".git", ".venv", "docs", "tests", "web", "datos/10ago", "app", "scripts", "*.zip"]),
                             command=["python", "-m", "sismoalerta.servicio_detector"],
                             environment={"STREAM": stream.stream_name, "BUS": bus.event_bus_name,
                                          "TABLA": sismos.table_name, "ESTACIONES": "datos/estaciones.csv",
@@ -89,8 +89,8 @@ class SismoAlertaStack(Stack):
         conexiones.grant_read_write_data(difundir)
         ws.grant_manage_connections(difundir)
         events.Rule(self, "ReglaSismo", event_bus=bus,
-                    event_pattern=events.EventPattern(source=["sismoalerta.detector", "sismoalerta.prueba"],
-                                                      detail_type=["SismoDetectado"]),
+                    event_pattern=events.EventPattern(source=["sismoalerta.detector", "sismoalerta.prueba", "sismoalerta.admin"],
+                                                      detail_type=["SismoDetectado", "Simulacro"]),
                     targets=[targets.LambdaFunction(difundir, retry_attempts=0)])
 
         # ---------- reportes de los teléfonos y panel de la charla
@@ -109,6 +109,7 @@ class SismoAlertaStack(Stack):
         int_admin = integ.HttpLambdaIntegration("IntAdmin", admin)
         api.add_routes(path="/admin/estado", methods=[apigw.HttpMethod.GET], integration=int_admin)
         api.add_routes(path="/admin/prueba", methods=[apigw.HttpMethod.POST], integration=int_admin)
+        api.add_routes(path="/admin/simulacro", methods=[apigw.HttpMethod.POST], integration=int_admin)
 
         CfnOutput(self, "UrlApi", value=api.api_endpoint)
         CfnOutput(self, "UrlWebSocket", value=etapa.url)

@@ -61,23 +61,18 @@ export function Encabezado({ eyebrow, titulo, children, centrado = false }: { ey
 /** Indicador del estado de la conexión con el detector. */
 export function EstadoConexion({ detallado = false }: { detallado?: boolean }) {
   const { conexion, estaciones, latenciaDatos } = useSismo();
-  const ok = conexion === "conectado" && estaciones !== null;
+  const ok = conexion === "conectado" && !!estaciones;
   const texto =
-    conexion === "conectando" ? "Conectando…" :
-    conexion === "desconectado" ? "Sin conexión, reintentando" :
+    conexion === "conectando" ? "Conectando" :
+    conexion === "desconectado" ? "Sin conexión" :
     conexion === "sin-latidos" ? "Sin señal del detector" :
-    estaciones === null ? "Conectado, esperando latido" :
-    estaciones === 0 ? "Detector encendido, sin datos de estaciones" :
-    `${estaciones} estaciones en vivo`;
+    estaciones === null ? "Esperando al detector" :
+    estaciones === 0 ? "Detector sin datos" : `${estaciones} estaciones`;
   return (
-    <span className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 font-mono text-[13px] ${ok && estaciones ? "border-onda/40 text-onda" : "border-hueso/20 text-hueso/70"}`}
-      role="status" aria-live="polite">
-      <span className="relative flex h-2.5 w-2.5">
-        {ok && !!estaciones && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-onda opacity-60" />}
-        <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${ok && estaciones ? "bg-onda" : "border border-hueso/50"}`} />
-      </span>
+    <span className="inline-flex items-center gap-2 text-[13px] text-hueso/70" role="status" aria-live="polite">
+      <span className={`inline-block h-2 w-2 rounded-full ${ok ? "bg-[#4DB37A]" : conexion === "conectando" ? "bg-[#E3C93B]" : "bg-hueso/30"}`} />
       {texto}
-      {detallado && ok && latenciaDatos !== null && <span className="text-hueso/55">· datos a {latenciaDatos.toFixed(1)} s</span>}
+      {detallado && ok && latenciaDatos !== null && <span className="text-hueso/45">· datos a {latenciaDatos.toFixed(1)} s</span>}
     </span>
   );
 }
@@ -85,7 +80,7 @@ export function EstadoConexion({ detallado = false }: { detallado?: boolean }) {
 export function Interruptor({ activo, onCambio, etiqueta, descripcion, icono }: { activo: boolean; onCambio: (v: boolean) => void; etiqueta: string; descripcion?: string; icono: NombreIcono }) {
   return (
     <button type="button" role="switch" aria-checked={activo} onClick={() => onCambio(!activo)}
-      className="flex w-full items-center gap-4 rounded-lg border border-hueso/10 p-4 text-left transition hover:border-hueso/25">
+      className="flex w-full items-center gap-4 rounded-md border border-borde p-4 text-left transition-colors hover:border-hueso/25">
       <Icon nombre={icono} className={`h-6 w-6 shrink-0 ${activo ? "text-onda" : "text-hueso/45"}`} />
       <span className="flex-1">
         <span className="block font-semibold">{etiqueta}</span>

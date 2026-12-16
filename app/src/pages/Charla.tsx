@@ -46,13 +46,13 @@ export default function Charla() {
             {simulando ? (
               <button type="button" className="btn-o" onClick={detenerSimulacion}><Icon nombre="pausa" className="h-4 w-4" />Detener simulación local</button>
             ) : (
-              <button type="button" className="btn-o" onClick={simular}><Icon nombre="sirena" />Simulación solo en esta pantalla</button>
+              <button type="button" className="btn-o" onClick={() => simular()}><Icon nombre="sirena" />Simulación solo en esta pantalla</button>
             )}
           </div>
           {alerta && <p className="mt-6 font-mono text-[15px] text-magma">Alerta activa: {alerta.id} v{alerta.version}</p>}
         </div>
         <div className="flex flex-col items-center gap-5">
-          <div className="w-full max-w-[420px] rounded-2xl bg-hueso p-4 shadow-[0_0_80px_rgba(255,85,51,0.25)]">
+          <div className="w-full max-w-[420px] rounded-lg bg-hueso p-4 shadow-[0_0_80px_rgba(255,85,51,0.25)]">
             {qr ? <div className="[&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr }} /> : <div className="aspect-square" />}
           </div>
           <p className="break-all text-center font-mono text-[clamp(1rem,1.6vw,1.4rem)]">{url.replace(/^https?:\/\//, "")}</p>

@@ -95,7 +95,7 @@ export default function QueHacer() {
         <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {SITUACIONES.map((s, i) => (
             <Aparecer key={s.t} retraso={i * 0.04}>
-              <li className="flex h-full gap-4 rounded-xl border border-hueso/10 p-5">
+              <li className="flex h-full gap-4 rounded-md border border-hueso/10 p-5">
                 <Icon nombre={s.i} className="mt-0.5 h-7 w-7 shrink-0 text-onda" />
                 <span><span className="block font-semibold">{s.t}</span><span className="muted mt-1 block text-[15px]">{s.d}</span></span>
               </li>
@@ -109,7 +109,7 @@ export default function QueHacer() {
         <ul className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {DESPUES.map((s, i) => (
             <Aparecer key={s.t} retraso={i * 0.04}>
-              <li className="flex h-full gap-4 rounded-xl border border-hueso/10 p-5">
+              <li className="flex h-full gap-4 rounded-md border border-hueso/10 p-5">
                 <Icon nombre={s.i} className="mt-0.5 h-7 w-7 shrink-0 text-magma" />
                 <span><span className="block font-semibold">{s.t}</span><span className="muted mt-1 block text-[15px]">{s.d}</span></span>
               </li>

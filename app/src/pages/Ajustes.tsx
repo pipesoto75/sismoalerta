@@ -1,5 +1,6 @@
 import { useSismo, URL_WS } from "../hooks/SismoAlerta";
 import { CIUDADES } from "../lib/tipos";
+import { detenerSirenaMp3, sirenaMp3 } from "../lib/sonido";
 import { ciudadMasCercana } from "../lib/ubicacion";
 import { Link } from "react-router-dom";
 import { Icon } from "../components/Icon";
@@ -34,7 +35,7 @@ export default function Ajustes() {
         <div>
           <h2 className="text-[22px]">2. Dónde está</h2>
           <p className="muted mt-1 text-[15px]">Con su ubicación, la cuenta regresiva se calcula para su punto exacto, con la misma prudencia que la de las ciudades. Se guarda solo en este teléfono, redondeada a unos 100 m.</p>
-          <div className="mt-4 rounded-xl border border-hueso/10 p-4">
+          <div className="mt-4 rounded-md border border-hueso/10 p-4">
             {s.ubicacion ? (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="flex items-center gap-3">
@@ -73,7 +74,7 @@ export default function Ajustes() {
           <div className="mt-4">
             <Interruptor icono="mapa" activo={s.prefs.compartir} onCambio={(v) => s.cambiarPrefs({ compartir: v })}
               etiqueta="Aparecer en el mapa del presentador"
-              descripcion="Durante la charla: un punto aproximado (±1 km), sin nombre ni número. Se borra en 3 horas." />
+              descripcion="Si el navegador permite la ubicación: un punto aproximado (±1 km) en el panel de la charla, sin nombre ni número. Se borra en 3 horas." />
             <p className="mt-2 text-[13px] text-hueso/50">Más detalles en la <Link to="/privacidad" className="underline underline-offset-2 hover:text-magma">política de privacidad</Link>.</p>
           </div>
         </div>
@@ -81,7 +82,10 @@ export default function Ajustes() {
         <div>
           <h2 className="text-[22px]">3. Cómo quiere que le avise</h2>
           <div className="mt-4 space-y-2">
-            <Interruptor icono="sirena" etiqueta="Sirena y pitidos" descripcion="Sirena al llegar la alerta y un pitido por segundo." activo={s.prefs.sonido} onCambio={(v) => s.cambiarPrefs({ sonido: v })} />
+            <Interruptor icono="sirena" etiqueta="Sirena" descripcion="La alerta sísmica suena hasta que usted la silencie." activo={s.prefs.sonido} onCambio={(v) => s.cambiarPrefs({ sonido: v })} />
+            <button type="button" className="btn-o w-full" onClick={async () => { if (!s.alertasActivas) await s.activarAlertas(); sirenaMp3(); setTimeout(detenerSirenaMp3, 4000); }}>
+              <Icon nombre="volumen" className="h-4 w-4" />Escuchar la sirena 4 segundos
+            </button>
             <Interruptor icono="vibrar" etiqueta="Vibración" descripcion="En teléfonos que lo permiten." activo={s.prefs.vibracion} onCambio={(v) => s.cambiarPrefs({ vibracion: v })} />
             <Interruptor icono="voz" etiqueta="Voz" descripcion="Dice cuántos segundos quedan y qué hacer." activo={s.prefs.voz} onCambio={(v) => s.cambiarPrefs({ voz: v })} />
           </div>
@@ -101,7 +105,7 @@ export default function Ajustes() {
 
         <div>
           <h2 className="text-[22px]">Conexión</h2>
-          <dl className="mt-4 divide-y divide-hueso/10 rounded-xl border border-hueso/10 text-[15px]">
+          <dl className="mt-4 divide-y divide-hueso/10 rounded-md border border-hueso/10 text-[15px]">
             {[
               ["Estado", <EstadoConexion key="e" />],
               ["Estaciones en vivo", s.estaciones ?? "–"],

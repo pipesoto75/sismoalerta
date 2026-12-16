@@ -15,6 +15,7 @@ from decimal import Decimal
 import boto3
 from . import estaciones as E
 from .detector import Detector
+from . import intensidad
 from .asociador import Asociador
 from .formato import de_miniseed
 
@@ -104,6 +105,25 @@ class Servicio:
         self.pool.submit(self._difundir, {"tipo": "latido", "hora_servidor": ahora, "estaciones_activas": len(lat),
                                           "latencia_datos_mediana_s": round(float(sorted(lat)[len(lat) // 2]), 2) if lat else None})
 
+    def intensidades(self, ahora, t_datos):
+        """Intensidad instrumental de cada estación para el mapa en vivo (como GlobalQuake o JQuake).
+        Cada segundo si alguna estación pasa de intensidad 2,5; si no, cada 5 s. Nunca retrasa una alerta:
+        se envía por el mismo grupo de hilos, después de las alertas del ciclo."""
+        ultimo = getattr(self, "_ultimo_int", 0.0)
+        datos, maximo = {}, 1.0
+        for k, e in self.det.estado.items():
+            if e.t_fin is None or t_datos - e.t_fin > 15:
+                continue
+            m = intensidad.mmi(e.pga_pico * 100, e.pgv_pico * 100)
+            datos[k] = [round(m * 10), round(e.pga_pico * 100, 2)]
+            maximo = max(maximo, m)
+        if ahora - ultimo < (1.0 if maximo >= 2.5 else 5.0) or self.ws is None:
+            return
+        self._ultimo_int = ahora
+        for e in self.det.estado.values():
+            e.pga_pico = e.pgv_pico = 0.0
+        self.pool.submit(self._difundir, {"tipo": "estaciones", "t": round(t_datos, 2), "e": datos})
+
     def ciclo(self):
         t_ini = time.time(); n_reg = 0
         nuevas = []
@@ -122,6 +142,10 @@ class Servicio:
         for s in cambios:
             self.publicar(s, ahora)
         self.latido(ahora)
+        try:
+            self.intensidades(ahora, t_datos)
+        except Exception:
+            log.exception("intensidades")
         dur = time.time() - t_ini
         self._stats = getattr(self, "_stats", [0, 0.0, 0.0, time.time()])
         st = self._stats; st[0] += n_reg; st[1] = max(st[1], dur); st[2] += dur

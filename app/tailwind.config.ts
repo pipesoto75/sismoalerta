@@ -1,34 +1,41 @@
 import type { Config } from "tailwindcss";
 
-// Paleta cerrada de 5 colores. El estado se comunica con texto, iconos y bordes, no con colores nuevos.
+// Sistema de diseño «Instrumento»: el de un software sismológico, no el de una página de producto.
+// Grafito neutro, superficies planas con filete de 1 px, esquinas de 6 px, tipografía IBM Plex. El rojo de señal
+// (magma) es solo para alertas y acciones; el azul acero (onda) para la onda P y la información.
+// La escala de intensidad (I a X) vive en src/lib/intensidad.ts y solo se usa en el mapa y sus convenciones.
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        noche: "#07090D",   // fondo
-        basalto: "#131B24", // superficies
-        onda: "#2EC4B6",    // calma, onda P, información
-        magma: "#FF5533",   // acción y alerta, onda S
-        hueso: "#F2EEE6",   // texto
+        noche: "#0F1114",    // fondo
+        basalto: "#171A1F",  // superficies
+        borde: "#2A2E35",
+        hueso: "#ECECE8",    // texto
+        onda: "#5AA9DC",     // onda P, información
+        magma: "#E5392B",    // alerta y acción, onda S
+        rojo: "#C62A1F",
       },
       fontFamily: {
-        sans: ['"Inter Variable"', "Inter", "system-ui", "sans-serif"],
-        display: ['"Space Grotesk Variable"', '"Inter Variable"', "system-ui", "sans-serif"],
-        mono: ['"JetBrains Mono Variable"', "ui-monospace", "monospace"],
+        sans: ['"IBM Plex Sans"', "system-ui", "sans-serif"],
+        display: ['"IBM Plex Sans"', "system-ui", "sans-serif"],
+        mono: ['"IBM Plex Mono"', "ui-monospace", "monospace"],
       },
       keyframes: {
         latido: { "0%,100%": { opacity: "1" }, "50%": { opacity: ".35" } },
-        anillo: { "0%": { transform: "scale(.6)", opacity: ".9" }, "100%": { transform: "scale(2.4)", opacity: "0" } },
+        anillo: { "0%": { transform: "scale(.6)", opacity: ".9" }, "100%": { transform: "scale(2.6)", opacity: "0" } },
         sacudida: {
-          "0%,100%": { transform: "translateX(0)" }, "20%": { transform: "translateX(-3px)" },
-          "40%": { transform: "translateX(3px)" }, "60%": { transform: "translateX(-2px)" }, "80%": { transform: "translateX(2px)" },
+          "0%,100%": { transform: "translate(0,0)" }, "20%": { transform: "translate(-3px,1px)" },
+          "40%": { transform: "translate(3px,-1px)" }, "60%": { transform: "translate(-2px,-1px)" }, "80%": { transform: "translate(2px,1px)" },
         },
+        entrar: { "0%": { opacity: "0", transform: "translateY(8px)" }, "100%": { opacity: "1", transform: "translateY(0)" } },
       },
       animation: {
         latido: "latido 1.6s ease-in-out infinite",
-        anillo: "anillo 2.4s cubic-bezier(.2,.6,.3,1) infinite",
-        sacudida: "sacudida .5s ease-in-out infinite",
+        anillo: "anillo 2.2s cubic-bezier(.2,.6,.3,1) infinite",
+        sacudida: "sacudida .45s ease-in-out infinite",
+        entrar: "entrar .35s ease-out both",
       },
     },
   },

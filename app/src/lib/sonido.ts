@@ -2,6 +2,24 @@
 // Los navegadores solo permiten sonar después de un toque del usuario: `activar()` se llama desde un botón.
 
 let ctx: AudioContext | null = null;
+let mp3: HTMLAudioElement | null = null;
+export const RUTA_SIRENA = "/sonidos/alerta-sismica.mp3";
+
+/** Sirena grabada (MP3). Se desbloquea con el toque de "Activar alertas" (iOS y Chrome lo exigen). */
+export function sirenaMp3() {
+  try {
+    mp3 ??= new Audio(RUTA_SIRENA);
+    mp3.currentTime = 0;
+    mp3.volume = 1;
+    mp3.play().catch(() => sirena(6));
+  } catch {
+    sirena(6);
+  }
+}
+export function detenerSirenaMp3() {
+  try { mp3?.pause(); } catch { /* nada */ }
+}
+export const sirenaSonando = () => !!mp3 && !mp3.paused;
 let maestro: GainNode | null = null;
 
 export function audioActivo() {
@@ -20,6 +38,16 @@ export async function activarAudio(): Promise<boolean> {
     }
     if (ctx.state !== "running") await ctx.resume();
     tono(880, 0.08, 0.15);                 // confirmación corta
+    // desbloquea el MP3: reproducir en silencio y pausar dentro del mismo toque
+    try {
+      mp3 ??= new Audio(RUTA_SIRENA);
+      mp3.preload = "auto";
+      mp3.muted = true;
+      await mp3.play();
+      mp3.pause();
+      mp3.currentTime = 0;
+      mp3.muted = false;
+    } catch { /* se usará la sirena sintetizada */ }
     return ctx.state === "running";
   } catch {
     return false;

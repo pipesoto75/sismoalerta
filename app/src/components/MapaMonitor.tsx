@@ -1,0 +1,398 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { geoCircle, geoMercator, geoPath } from "d3-geo";
+import { select } from "d3-selection";
+import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
+import type { Feature, FeatureCollection, Polygon } from "geojson";
+import paises from "../data/paises.json";
+import estacionesDatos from "../data/estaciones.json";
+import ciudadesDatos from "../data/ciudades.json";
+import { colorIntensidad, ESCALA, grado } from "../lib/intensidad";
+import { distanciaGrados, KM_POR_GRADO } from "../lib/tiempos";
+
+export interface Punto { lat: number; lon: number }
+type Encuadre = "colombia" | "eje";
+const CAJAS: Record<Encuadre, { lon: [number, number]; lat: [number, number] }> = {
+  colombia: { lon: [-79.6, -66.8], lat: [-4.3, 12.6] },
+  eje: { lon: [-77.4, -74.0], lat: [3.3, 6.5] },
+};
+// Colores cartográficos: tierra y mar en grafito, fronteras en gris
+const C = { mar: "#0B0D10", tierra: "#1C2026", vecino: "#15181C", frontera: "#454B55", texto: "#ECECE8", halo: "#0B0D10", calma: "#7A808A" };
+const FUENTE = "IBM Plex Sans, system-ui", MONO = "IBM Plex Mono, monospace";
+const ETIQUETA: Record<string, { dx: number; dy: number; fin?: boolean }> = {
+  Pereira: { dx: -9, dy: 4, fin: true }, Manizales: { dx: 9, dy: -3 }, Armenia: { dx: 9, dy: 12 },
+};
+const ESTACIONES = estacionesDatos as { id: string; red: string; lat: number; lon: number }[];
+
+export interface PropsMapa {
+  encuadre?: Encuadre;
+  /** Grado de intensidad (1–10) por estación. Las que no aparecen se dibujan en calma. */
+  intensidades?: Record<string, number>;
+  /** PGA (cm/s²) por estación, para la ficha. */
+  pgas?: Record<string, number>;
+  frentes?: { centro: Punto; p: number; s: number } | null;
+  epicentro?: Punto | null;
+  epicentroReal?: Punto | null;
+  usuario?: Punto | null;
+  puntos?: { id: string; lat: number; lon: number; alerta: boolean }[];
+  ciudadDestacada?: string;
+  etiquetasCiudad?: Record<string, string>;
+  ciudadesSacudidas?: string[];
+  /** Si existe, tocar el mapa elige un punto (simulador). Si no, tocar una estación abre su ficha. */
+  onElegir?: (p: Punto) => void;
+  className?: string;
+  titulo?: string;
+  children?: ReactNode;
+  controles?: boolean;
+  convenciones?: boolean | "compactas";
+  /** Rotula el PGA (gal) de las estaciones más fuertes; al acercar, de todas las que se mueven. */
+  rotularPga?: boolean;
+  /** Si llega un epicentro, el mapa se acerca a él (como hace JQuake al empezar un sismo). */
+  seguir?: Punto | null;
+  /** Si existe, la ficha de la estación ofrece abrir su sismograma. */
+  onSismograma?: (id: string) => void;
+}
+
+export function MapaMonitor({
+  encuadre = "colombia", intensidades = {}, pgas = {}, frentes, epicentro, epicentroReal, usuario, puntos = [],
+  ciudadDestacada, etiquetasCiudad = {}, ciudadesSacudidas = [], onElegir, className = "", titulo = "Mapa sísmico de Colombia",
+  children, controles = true, convenciones = false, rotularPga = false, seguir = null, onSismograma,
+}: PropsMapa) {
+  const caja = useRef<HTMLDivElement>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  const zRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
+  const [tam, setTam] = useState({ w: 800, h: 900 });
+  const [zt, setZt] = useState<ZoomTransform>(zoomIdentity);
+  const [cursor, setCursor] = useState<Punto | null>(null);
+  const [ficha, setFicha] = useState<string | null>(null);
+  const [verConv, setVerConv] = useState(convenciones === true);
+
+  useEffect(() => {
+    const el = caja.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setTam({ w: Math.max(260, e.contentRect.width), h: Math.max(240, e.contentRect.height) }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!svg.current) return;
+    const z = zoom<SVGSVGElement, unknown>().scaleExtent([0.7, 16]).on("zoom", (ev) => setZt(ev.transform));
+    zRef.current = z;
+    const el = svg.current;
+    select(el).call(z).on("dblclick.zoom", null);
+    return () => { select(el).on(".zoom", null); };
+  }, []);
+
+  const { ruta, proy, fondo, meridianos, paralelos } = useMemo(() => {
+    const c = CAJAS[encuadre];
+    const marco: Feature<Polygon> = { type: "Feature", properties: {}, geometry: { type: "Polygon",
+      coordinates: [[[c.lon[0], c.lat[0]], [c.lon[0], c.lat[1]], [c.lon[1], c.lat[1]], [c.lon[1], c.lat[0]], [c.lon[0], c.lat[0]]]] } };
+    const pad = Math.min(tam.w, tam.h) * 0.05;
+    const proy = geoMercator().fitExtent([[pad, pad], [tam.w - pad, tam.h - pad]], marco);
+    const ruta = geoPath(proy);
+    const fc = paises as unknown as FeatureCollection;
+    const paso = encuadre === "eje" ? 1 : 2;
+    const meridianos: number[] = [], paralelos: number[] = [];
+    for (let x = -84; x <= -60; x += paso) meridianos.push(x);
+    for (let y = -8; y <= 16; y += paso) paralelos.push(y);
+    return { ruta, proy, meridianos, paralelos,
+      fondo: fc.features.map((f) => ({ nombre: (f.properties as { nombre: string }).nombre, d: ruta(f) ?? "" })) };
+  }, [encuadre, tam]);
+
+  const seguido = useRef<string | null>(null);
+  useEffect(() => {
+    const clave = seguir ? `${seguir.lat.toFixed(1)},${seguir.lon.toFixed(1)}` : null;
+    if (clave === seguido.current) return;
+    seguido.current = clave;
+    if (!svg.current || !zRef.current) return;
+    const el = select(svg.current);
+    if (!seguir) { el.call(zRef.current.transform, zoomIdentity); return; }
+    const [x, y] = proy([seguir.lon, seguir.lat]) ?? [tam.w / 2, tam.h / 2];
+    const kk = encuadre === "eje" ? 1.4 : 3.2;
+    el.call(zRef.current.transform, zoomIdentity.translate(tam.w / 2 - x * kk, tam.h / 2 - y * kk).scale(kk));
+  }, [seguir, proy, tam, encuadre]);
+
+  const k = zt.k;
+  const xy = (p: Punto) => proy([p.lon, p.lat]) ?? [0, 0];
+  const pantalla = (p: Punto) => zt.apply(xy(p));
+  const circulo = (c: Punto, r: number) => (r > 0 ? ruta(geoCircle().center([c.lon, c.lat]).radius(r).precision(2)()) ?? "" : "");
+  const z = (f: number) => svg.current && zRef.current && select(svg.current).call(zRef.current.scaleBy, f);
+  const reiniciar = () => svg.current && zRef.current && select(svg.current).call(zRef.current.transform, zoomIdentity);
+  const aGeo = (cx: number, cy: number): Punto | null => {
+    if (!svg.current) return null;
+    const r = svg.current.getBoundingClientRect();
+    const ll = proy.invert?.(zt.invert([cx - r.left, cy - r.top]));
+    return ll ? { lon: ll[0], lat: ll[1] } : null;
+  };
+
+  // barra de escala: el mayor de 25/50/100/200/400 km que quepa en ~120 px
+  const escala = useMemo(() => {
+    const c = proy.invert?.([tam.w / 2, tam.h / 2]);
+    if (!c) return null;
+    const a = proy([c[0], c[1]]), b = proy([c[0] + 1, c[1]]);
+    if (!a || !b) return null;
+    const pxPorKm = ((b[0] - a[0]) * k) / (KM_POR_GRADO * Math.cos((c[1] * Math.PI) / 180));
+    const km = [25, 50, 100, 200, 400].reverse().find((x) => x * pxPorKm <= 130) ?? 25;
+    return { km, px: km * pxPorKm };
+  }, [proy, tam, k]);
+
+  const est = useMemo(() => [...ESTACIONES].sort((a, b) => (intensidades[a.id] ?? 0) - (intensidades[b.id] ?? 0)), [intensidades]);
+  const fichaEst = ficha ? ESTACIONES.find((e) => e.id === ficha) : null;
+  const tri = (s: number) => `M0 ${-s} L${s * 0.92} ${s * 0.62} L${-s * 0.92} ${s * 0.62}Z`;
+
+  return (
+    <div ref={caja} className={`relative overflow-hidden ${className}`} style={{ background: C.mar }}>
+      <svg ref={svg} width={tam.w} height={tam.h} viewBox={`0 0 ${tam.w} ${tam.h}`} role="img" aria-label={titulo}
+        className={`block touch-none select-none ${onElegir ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`}
+        onPointerMove={(e) => setCursor(aGeo(e.clientX, e.clientY))} onPointerLeave={() => setCursor(null)}
+        onClick={(e) => { if (onElegir) { const p = aGeo(e.clientX, e.clientY); if (p) onElegir({ lat: +p.lat.toFixed(3), lon: +p.lon.toFixed(3) }); } else setFicha(null); }}>
+        <defs>
+          {ESCALA.map((g) => (
+            <radialGradient key={g.grado} id={`halo-${g.grado}`}>
+              <stop offset="0%" stopColor={g.color} stopOpacity=".55" />
+              <stop offset="100%" stopColor={g.color} stopOpacity="0" />
+            </radialGradient>
+          ))}
+        </defs>
+        <g transform={zt.toString()}>
+          {fondo.map((f) => (
+            <path key={f.nombre} d={f.d} fill={f.nombre === "Colombia" ? C.tierra : C.vecino}
+              stroke={C.frontera} strokeOpacity={f.nombre === "Colombia" ? 1 : 0.6} strokeWidth={(f.nombre === "Colombia" ? 1 : 0.6) / k} strokeLinejoin="round" />
+          ))}
+          {/* retícula de coordenadas */}
+          {meridianos.map((x) => <path key={`m${x}`} d={ruta({ type: "LineString", coordinates: [[x, -10], [x, 18]] }) ?? ""} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1 / k} fill="none" />)}
+          {paralelos.map((y) => <path key={`p${y}`} d={ruta({ type: "LineString", coordinates: [[-86, y], [-58, y]] }) ?? ""} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1 / k} fill="none" />)}
+
+          {frentes && (
+            <g>
+              <path d={circulo(frentes.centro, frentes.s)} fill="#E5392B" fillOpacity=".07" stroke="#E5392B" strokeWidth={2.2 / k} />
+              <path d={circulo(frentes.centro, frentes.p)} fill="none" stroke="#5AA9DC" strokeWidth={1.5 / k} strokeDasharray={`${7 / k} ${5 / k}`} />
+            </g>
+          )}
+
+          {est.map((e) => {
+            const m = intensidades[e.id];
+            if (!m || m < 3) return null;
+            const [x, y] = xy(e);
+            return <circle key={`h-${e.id}`} cx={x} cy={y} r={(4 + 2.6 * m) / k} fill={`url(#halo-${grado(m).grado})`} />;
+          })}
+          {est.map((e) => {
+            const m = intensidades[e.id];
+            const activa = m !== undefined && m >= 1.6;
+            const [x, y] = xy(e);
+            const s = activa ? 5.4 + m * 0.4 : 4.8;
+            return (
+              <g key={e.id} transform={`translate(${x} ${y}) scale(${1 / k})`} className={onElegir ? "" : "cursor-pointer"}
+                onClick={(ev) => { if (!onElegir) { ev.stopPropagation(); setFicha(e.id); } }}>
+                <path d={tri(s)} fill={activa ? colorIntensidad(m) : C.calma} stroke={ficha === e.id ? "#fff" : C.halo} strokeWidth={ficha === e.id ? 2 : 1.1} strokeLinejoin="round" />
+              </g>
+            );
+          })}
+
+          {rotularPga && (() => {
+            // de mayor a menor PGA; se omite el rótulo que choque con uno ya puesto (en píxeles de pantalla)
+            const cand = est.filter((e) => (intensidades[e.id] ?? 0) >= 2 && pgas[e.id] !== undefined).sort((a, b) => pgas[b.id] - pgas[a.id]);
+            const puestos: [number, number][] = [];
+            const max = k >= 3 ? 40 : k >= 1.6 ? 12 : 5;
+            const out: ReactNode[] = [];
+            for (const e of cand) {
+              if (out.length >= max) break;
+              const [x, y] = xy(e);
+              const [sx, sy] = zt.apply([x, y]);
+              if (puestos.some(([px, py]) => Math.abs(px - sx) < 38 && Math.abs(py - sy) < 15)) continue;
+              puestos.push([sx, sy]);
+              const v = pgas[e.id];
+              out.push(
+                <text key={`g-${e.id}`} transform={`translate(${x} ${y}) scale(${1 / k})`} x={8} y={-7} fontSize={11} fontWeight={500} fontFamily={MONO}
+                  fill={C.texto} stroke={C.halo} strokeWidth={3} paintOrder="stroke">{v >= 100 ? v.toFixed(0) : v.toFixed(1)}</text>
+              );
+            }
+            return out;
+          })()}
+
+          {puntos.map((p) => {
+            const [x, y] = xy(p);
+            return <circle key={p.id} cx={x} cy={y} r={4.2 / k} fill={p.alerta ? "#E5392B" : "#5AA9DC"} stroke={C.halo} strokeWidth={1.2 / k} />;
+          })}
+
+          {ciudadesDatos.map((c) => {
+            const [x, y] = xy(c);
+            const sel = c.nombre === ciudadDestacada;
+            const sac = ciudadesSacudidas.includes(c.nombre);
+            const et = etiquetasCiudad[c.nombre];
+            const pos = ETIQUETA[c.nombre] ?? { dx: 9, dy: 4 };
+            const visible = encuadre === "eje" || k >= 2.2 || sel || !["Manizales", "Armenia"].includes(c.nombre);
+            return (
+              <g key={c.nombre} transform={`translate(${x} ${y}) scale(${1 / k})`}>
+                <circle r={5} fill={C.halo} stroke={sac ? "#E5392B" : C.texto} strokeWidth={1.6} />
+                <circle r={2} fill={sac ? "#E5392B" : C.texto} />
+                {visible && (<>
+                  <text x={pos.dx} y={pos.dy} textAnchor={pos.fin ? "end" : "start"} fontSize={sel ? 13.5 : 12.5} fontWeight={sel ? 600 : 500}
+                    fill={C.texto} stroke={C.halo} strokeWidth={3.5} paintOrder="stroke" fontFamily={FUENTE}>{c.nombre}</text>
+                  {et && <text x={pos.dx} y={pos.dy + 14} textAnchor={pos.fin ? "end" : "start"} fontSize={12} fontWeight={500}
+                    fill={sac ? "#E5392B" : "#5AA9DC"} stroke={C.halo} strokeWidth={3.5} paintOrder="stroke" fontFamily={MONO}>{et}</text>}
+                </>)}
+              </g>
+            );
+          })}
+
+          {usuario && (() => {
+            const [x, y] = xy(usuario);
+            return (
+              <g transform={`translate(${x} ${y}) scale(${1 / k})`}>
+                <circle r={14} fill="#5AA9DC" fillOpacity=".14" />
+                <circle r={5.5} fill="#5AA9DC" stroke="#fff" strokeWidth={2} />
+                <text x={0} y={22} textAnchor="middle" fontSize={12} fontWeight={600} fill="#5AA9DC" stroke={C.halo} strokeWidth={3.5} paintOrder="stroke" fontFamily={FUENTE}>Usted</text>
+              </g>
+            );
+          })()}
+
+          {epicentroReal && (() => {
+            const [x, y] = xy(epicentroReal);
+            return <g transform={`translate(${x} ${y}) scale(${1 / k})`}><Equis relleno={false} /></g>;
+          })()}
+          {epicentro && (() => {
+            const [x, y] = xy(epicentro);
+            return (
+              <g transform={`translate(${x} ${y}) scale(${1 / k})`}>
+                <circle r={16} fill="none" stroke="#E5392B" strokeWidth={1.5} className="animate-anillo" style={{ transformBox: "fill-box", transformOrigin: "center" }} />
+                <Equis />
+              </g>
+            );
+          })()}
+        </g>
+
+        {/* rótulos de coordenadas en los bordes (fuera del grupo con zoom, para que no escalen) */}
+        <g fontFamily={MONO} fontSize={10.5} fill="#ECECE8" fillOpacity=".38" stroke={C.mar} strokeWidth={3} paintOrder="stroke">
+          {meridianos.map((x) => { const p = zt.apply(proy([x, 0]) ?? [0, 0]); return p[0] > 30 && p[0] < tam.w - 30 ? <text key={x} x={p[0]} y={tam.h - 6} textAnchor="middle">{Math.abs(x)}°O</text> : null; })}
+          {paralelos.map((y) => { const p = zt.apply(proy([-70, y]) ?? [0, 0]); return p[1] > 20 && p[1] < tam.h - 24 ? <text key={y} x={6} y={p[1] + 3.5} textAnchor="start">{Math.abs(y)}°{y >= 0 ? "N" : "S"}</text> : null; })}
+        </g>
+      </svg>
+
+      {/* ficha de la estación tocada */}
+      {fichaEst && (() => {
+        const m = intensidades[fichaEst.id];
+        const [x, y] = pantalla(fichaEst);
+        const dist = usuario ? distanciaGrados(usuario.lat, usuario.lon, fichaEst.lat, fichaEst.lon) * KM_POR_GRADO : null;
+        return (
+          <div className="absolute z-20 w-60 rounded-md border border-borde bg-noche/95 p-3 text-[13px] shadow-lg"
+            style={{ left: Math.max(8, Math.min(x + 14, tam.w - 250)), top: Math.max(8, Math.min(y - 20, tam.h - 220)) }}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-mono text-[14px] font-medium">{fichaEst.id}</p>
+                <p className="text-hueso/55">Red {fichaEst.red === "CM" ? "Sismológica Nacional (SGC)" : fichaEst.red}</p>
+              </div>
+              <button type="button" onClick={() => setFicha(null)} className="text-hueso/50 hover:text-hueso" aria-label="Cerrar ficha">✕</button>
+            </div>
+            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
+              <dt className="text-hueso/50">Intensidad</dt>
+              <dd className="flex items-center gap-1.5">{m ? <><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: colorIntensidad(m) }} />{grado(m).romano} · {grado(m).nombre}</> : "Sin movimiento"}</dd>
+              <dt className="text-hueso/50">PGA</dt><dd className="font-mono">{pgas[fichaEst.id] !== undefined ? `${pgas[fichaEst.id].toFixed(1)} gal (${(pgas[fichaEst.id] / 981 * 100).toFixed(1)} % g)` : "–"}</dd>
+              <dt className="text-hueso/50">Posición</dt><dd className="font-mono">{fichaEst.lat.toFixed(2)}, {fichaEst.lon.toFixed(2)}</dd>
+              {dist !== null && <><dt className="text-hueso/50">De usted</dt><dd className="font-mono">{dist.toFixed(0)} km</dd></>}
+            </dl>
+            {onSismograma && (
+              <button type="button" onClick={() => { onSismograma(fichaEst.id); setFicha(null); }} className="btn-o mt-3 min-h-[34px] w-full py-1.5 text-[13px]">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12h4l2-5 3 11 3-14 3 10 2-2h3" /></svg>
+                Ver sismograma
+              </button>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* escala, norte y coordenadas del cursor */}
+      <div className={`pointer-events-none absolute bottom-5 z-10 flex flex-col items-end gap-1 text-[11px] text-hueso/60 ${controles ? "right-14 sm:right-16" : "right-3"}`}>
+        {escala && (
+          <div className="flex flex-col items-end">
+            <span className="font-mono">{escala.km} km</span>
+            <span className="h-1.5 border-x border-b border-hueso/60" style={{ width: escala.px }} />
+          </div>
+        )}
+        {cursor && <span className="hidden font-mono sm:block">{Math.abs(cursor.lat).toFixed(3)}° {cursor.lat >= 0 ? "N" : "S"} · {Math.abs(cursor.lon).toFixed(3)}° O</span>}
+      </div>
+      <div className={`pointer-events-none absolute right-3 z-10 flex w-9 flex-col items-center text-hueso/60 ${controles ? "bottom-[136px]" : "top-3"}`}>
+        <svg viewBox="0 0 20 26" className="h-6 w-5"><path d="M10 1 L16 19 L10 15 L4 19Z" fill="currentColor" /></svg>
+        <span className="text-[11px] font-semibold">N</span>
+      </div>
+
+      {controles && (
+        <div className="absolute bottom-5 right-3 z-10 flex flex-col overflow-hidden rounded-md border border-borde bg-noche/90">
+          <button type="button" onClick={() => z(1.6)} className="flex h-9 w-9 items-center justify-center text-[18px] text-hueso/80 hover:bg-hueso/10" aria-label="Acercar">+</button>
+          <button type="button" onClick={() => z(1 / 1.6)} className="flex h-9 w-9 items-center justify-center border-t border-borde text-[18px] text-hueso/80 hover:bg-hueso/10" aria-label="Alejar">−</button>
+          <button type="button" onClick={reiniciar} className="flex h-9 w-9 items-center justify-center border-t border-borde text-[12px] font-semibold text-hueso/80 hover:bg-hueso/10" aria-label="Ver todo el mapa">⤢</button>
+        </div>
+      )}
+
+      {convenciones && (
+        <div className="absolute bottom-5 left-3 z-10 max-w-[calc(100%-5rem)]">
+          {verConv ? <Convenciones onCerrar={() => setVerConv(false)} compactas={convenciones === "compactas"} conFrentes={!!frentes} conUsuario={!!usuario} />
+            : <button type="button" onClick={() => setVerConv(true)} className="rounded-md border border-borde bg-noche/90 px-3 py-2 text-[13px] font-medium text-hueso/80 hover:text-hueso">Convenciones</button>}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
+
+// epicentro: una X, como en JQuake y GlobalQuake
+const EQUIS = "M-8 -8 L8 8 M8 -8 L-8 8";
+function Equis({ relleno = true }: { relleno?: boolean }) {
+  return (
+    <g>
+      <path d={EQUIS} stroke="#0B0D10" strokeWidth={7} strokeLinecap="round" />
+      <path d={EQUIS} stroke={relleno ? "#E5392B" : "#ECECE8"} strokeWidth={3.6} strokeLinecap="round" strokeDasharray={relleno ? undefined : "3 2.5"} />
+    </g>
+  );
+}
+
+/** Convenciones del mapa: símbolos y escala de intensidad de Mercalli modificada. */
+export function Convenciones({ onCerrar, compactas = false, conFrentes = true, conUsuario = true }: { onCerrar?: () => void; compactas?: boolean; conFrentes?: boolean; conUsuario?: boolean }) {
+  const fila = (simbolo: ReactNode, texto: string) => (
+    <li className="flex items-center gap-2.5"><svg viewBox="-10 -10 20 20" className="h-4 w-4 shrink-0">{simbolo}</svg><span>{texto}</span></li>
+  );
+  return (
+    <div className="w-[248px] rounded-md border border-borde bg-noche/95 p-3 text-[12.5px] text-hueso/85 shadow-lg">
+      <div className="mb-2 flex items-center justify-between">
+        <p className="font-semibold text-hueso">Convenciones</p>
+        {onCerrar && <button type="button" onClick={onCerrar} className="text-hueso/50 hover:text-hueso" aria-label="Ocultar convenciones">✕</button>}
+      </div>
+      <ul className="space-y-1.5">
+        {fila(<path d="M0 -6 L5.5 3.7 L-5.5 3.7Z" fill={C.calma} stroke="#0B0D10" />, "Estación sismológica")}
+        {fila(<path d="M0 -6 L5.5 3.7 L-5.5 3.7Z" fill={ESCALA[4].color} stroke="#0B0D10" />, "Estación registrando movimiento")}
+        {fila(<><circle r="5" fill="#0B0D10" stroke="#ECECE8" strokeWidth="1.6" /><circle r="2" fill="#ECECE8" /></>, "Ciudad")}
+        {fila(<g transform="scale(.85)"><Equis /></g>, "Epicentro estimado")}
+        {!compactas && fila(<g transform="scale(.85)"><Equis relleno={false} /></g>, "Epicentro de referencia (USGS)")}
+        {conUsuario && fila(<circle r="4.5" fill="#5AA9DC" stroke="#fff" strokeWidth="1.6" />, "Su ubicación")}
+        {conFrentes && fila(<path d="M-8 0 H8" stroke="#5AA9DC" strokeWidth="2" strokeDasharray="4 3" />, "Onda P (llega primero, suave)")}
+        {conFrentes && fila(<path d="M-8 0 H8" stroke="#E5392B" strokeWidth="2.4" />, "Onda S (la que sacude)")}
+        {fila(<text x="0" y="4" textAnchor="middle" fontSize="10" fontFamily={MONO} fill="#ECECE8">12</text>, "PGA de la estación, en gal (cm/s²)")}
+      </ul>
+      {!compactas && (<>
+        <p className="mb-1.5 mt-3 font-semibold text-hueso">Intensidad (Mercalli modificada)</p>
+        <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
+          {ESCALA.slice(1).map((g) => (
+            <li key={g.grado} className="flex items-center gap-2" title={g.efecto}>
+              <span className="w-7 rounded-sm py-px text-center font-mono text-[11px] font-semibold text-[#0B0D10]" style={{ background: g.color }}>{g.romano}</span>
+              <span className="truncate">{g.nombre}</span>
+            </li>
+          ))}
+        </ul>
+      </>)}
+    </div>
+  );
+}
+
+/** Escala horizontal compacta (encabezados y franjas). */
+export function LeyendaIntensidad({ className = "" }: { className?: string }) {
+  return (
+    <div className={`flex items-center gap-2 ${className}`}>
+      <span className="text-[11.5px] text-hueso/55">Intensidad</span>
+      <div className="flex overflow-hidden rounded-sm">
+        {ESCALA.map((g) => (
+          <span key={g.grado} title={`${g.romano} · ${g.nombre}`} className="flex h-[18px] w-[24px] items-center justify-center font-mono text-[10px] font-semibold text-[#0B0D10]"
+            style={{ background: g.color }}>{g.romano.replace("+", "")}</span>
+        ))}
+      </div>
+    </div>
+  );
+}

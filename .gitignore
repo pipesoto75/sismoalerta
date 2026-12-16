@@ -16,3 +16,5 @@ app/dist/
 app/web.zip
 salidas-web.json
 .clave-admin
+app/tsconfig.tsbuildinfo
+*.tsbuildinfo

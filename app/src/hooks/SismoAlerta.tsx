@@ -3,42 +3,56 @@ import { leerMensaje } from "../lib/mensajes";
 import { agregarVersion, alertaPrincipal, estadoInicial, limpiar, segundosParaS, type EstadoAlertas } from "../lib/alerta";
 import { Reloj } from "../lib/reloj";
 import { mensajesSimulados, reproducir, type VersionGrabada } from "../lib/simulacion";
-import { activarAudio, audioActivo, hablar, mantenerPantalla, pitido, sirena, tonoFinal, vibrar } from "../lib/sonido";
+import { activarAudio, audioActivo, detenerSirenaMp3, hablar, mantenerPantalla, sirenaMp3, vibrar } from "../lib/sonido";
 import { CIUDADES, type Alerta, type Lugar, type MensajeSismo } from "../lib/tipos";
 import { dentroDeColombia, redondear, type Posicion } from "../lib/ubicacion";
+import type { Escenario } from "../lib/escenario";
 import diezago from "../data/diezago.json";
+import { cargarRepeticion } from "../lib/repeticion";
 
 export const URL_WS: string = import.meta.env.VITE_WS_URL || "wss://djzasw11r9.execute-api.us-east-2.amazonaws.com/demo";
 export const URL_API: string = import.meta.env.VITE_API_URL || "";
 
 export type Conexion = "conectando" | "conectado" | "sin-latidos" | "desconectado";
+export type EstadoUbicacion = "sin-pedir" | "buscando" | "lista" | "denegada" | "fuera" | "no-disponible";
 
 export interface Preferencias {
   ciudad: Lugar;
   sonido: boolean;
   vibracion: boolean;
   voz: boolean;
-  /** Mostrar un punto aproximado (±1 km) en el panel de la charla. Desactivado por defecto. */
+  /** Mostrar un punto aproximado (±1 km) en el panel de la charla cuando el navegador permite la ubicación. */
   compartir: boolean;
 }
 
-const PREF_DEF: Preferencias = { ciudad: "Pereira", sonido: true, vibracion: true, voz: true, compartir: false };
+/** Sismo en curso que se dibuja en el mapa (un simulacro del panel, una simulación local o el 10 de agosto). */
+export interface EscenarioActivo extends Escenario {
+  id: string;
+  origen: number;           // hora del servidor
+  fuente: "panel" | "local";
+  /** Repetición del 10 de agosto con los registros reales (el monitor muestra la hora de esa mañana). */
+  repeticion?: "10ago";
+}
 
+const PREF_DEF: Preferencias = { ciudad: "Pereira", sonido: true, vibracion: true, voz: true, compartir: true };
+
+function guardarLocal(k: string, v: unknown) {
+  try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* modo privado */ }
+}
 function leerPrefs(): Preferencias {
   try {
     const p = JSON.parse(localStorage.getItem("sismoalerta.prefs") ?? "{}");
     return {
       ciudad: CIUDADES.includes(p.ciudad) || p.ciudad === "Mi ubicación" ? p.ciudad : PREF_DEF.ciudad,
-      compartir: p.compartir === true,
       sonido: typeof p.sonido === "boolean" ? p.sonido : PREF_DEF.sonido,
       vibracion: typeof p.vibracion === "boolean" ? p.vibracion : PREF_DEF.vibracion,
       voz: typeof p.voz === "boolean" ? p.voz : PREF_DEF.voz,
+      compartir: typeof p.compartir === "boolean" ? p.compartir : PREF_DEF.compartir,
     };
   } catch {
     return PREF_DEF;
   }
 }
-
 function leerUbicacion(): Posicion | null {
   try {
     const u = JSON.parse(localStorage.getItem("sismoalerta.ubicacion") ?? "null");
@@ -47,7 +61,6 @@ function leerUbicacion(): Posicion | null {
     return null;
   }
 }
-
 function dispositivo() {
   const ua = navigator.userAgent;
   const tipo = /iPad|Tablet/i.test(ua) ? "tableta" : /Mobi|Android|iPhone/i.test(ua) ? "movil" : "escritorio";
@@ -56,14 +69,8 @@ function dispositivo() {
   return { dispositivo: tipo, navegador: nav };
 }
 
-export type EstadoUbicacion = "sin-pedir" | "buscando" | "lista" | "denegada" | "fuera" | "no-disponible";
-
-interface Estado {
-  e: EstadoAlertas;
-  registro: Record<string, Alerta>;      // todas las alertas de esta sesión (para el historial)
-}
+interface Estado { e: EstadoAlertas; registro: Record<string, Alerta> }
 type Accion = { tipo: "version"; m: MensajeSismo; ahora: number; usuario: Posicion | null } | { tipo: "limpiar"; ahora: number };
-
 function reducir(s: Estado, a: Accion): Estado {
   if (a.tipo === "limpiar") {
     const e = limpiar(s.e, a.ahora);
@@ -79,60 +86,78 @@ interface Valor {
   conexion: Conexion;
   estaciones: number | null;
   latenciaDatos: number | null;
+  /** Intensidad en vivo por estación: grado (1–10), PGA (cm/s²) y hora local del dato. */
+  intensidades: Record<string, { mmi: number; pga: number; t: number }>;
   desfaseReloj: number;
   sincronizado: boolean;
   ahora: number;
   alerta: Alerta | null;
   registro: Alerta[];
+  escenario: EscenarioActivo | null;
   prefs: Preferencias;
   cambiarPrefs: (p: Partial<Preferencias>) => void;
   alertasActivas: boolean;
   pantallaEncendida: boolean;
   activarAlertas: () => Promise<void>;
-  simular: () => void;
+  simular: (e?: Escenario & { versiones: VersionGrabada[] }) => void;
+  repetir: (antes?: number) => void;
   detenerSimulacion: () => void;
   simulando: boolean;
   reconectar: () => void;
   segundosS: (a: Alerta, c?: Lugar) => number | null;
+  minimizada: string | null;
+  minimizar: (id: string | null) => void;
+  silenciar: () => void;
   ubicacion: Posicion | null;
   estadoUbicacion: EstadoUbicacion;
   pedirUbicacion: () => void;
   olvidarUbicacion: () => void;
-  activacionAbierta: boolean;
-  abrirActivacion: () => void;
-  cerrarActivacion: () => void;
-  minimizada: string | null;
-  minimizar: (id: string | null) => void;
 }
 
 const Ctx = createContext<Valor | null>(null);
+const EV10 = diezago.evento;
 
 export function SismoAlertaProvider({ children }: { children: ReactNode }) {
   const reloj = useRef(new Reloj());
   const [conexion, setConexion] = useState<Conexion>("conectando");
   const [estaciones, setEstaciones] = useState<number | null>(null);
   const [latenciaDatos, setLatenciaDatos] = useState<number | null>(null);
+  const [intensidades, setIntensidades] = useState<Valor["intensidades"]>({});
   const [s, despachar] = useReducer(reducir, { e: estadoInicial, registro: {} });
   const [ahora, setAhora] = useState(() => Date.now() / 1000);
   const [prefs, setPrefs] = useState<Preferencias>(leerPrefs);
   const [alertasActivas, setAlertasActivas] = useState(false);
   const [pantallaEncendida, setPantalla] = useState(false);
   const [simulando, setSimulando] = useState(false);
+  const [escenario, setEscenario] = useState<EscenarioActivo | null>(null);
   const [minimizada, minimizar] = useState<string | null>(null);
   const [intento, setIntento] = useState(0);
-  const [activacionAbierta, setActivacion] = useState(false);
   const [intentoReporte, setIntentoReporte] = useState(0);
-  const ultimoLatido = useRef(0);
-  const cancelarSim = useRef<(() => void) | null>(null);
-
   const [ubicacion, setUbicacion] = useState<Posicion | null>(leerUbicacion);
   const [estadoUbicacion, setEstadoUbicacion] = useState<EstadoUbicacion>(() => (leerUbicacion() ? "lista" : "sin-pedir"));
   const ubicacionRef = useRef(ubicacion);
   ubicacionRef.current = ubicacion;
   const wsRef = useRef<WebSocket | null>(null);
-  const recibir = useCallback((m: MensajeSismo) => despachar({ tipo: "version", m, ahora: reloj.current.ahora(), usuario: ubicacionRef.current }), []);
+  const ultimoLatido = useRef(0);
+  const cancelarSim = useRef<(() => void) | null>(null);
 
-  // Conexión WebSocket con reconexión automática (espera creciente hasta 15 s)
+  const recibir = useCallback((m: MensajeSismo) =>
+    despachar({ tipo: "version", m, ahora: reloj.current.ahora(), usuario: ubicacionRef.current }), []);
+
+  /** Programa un sismo (simulacro del panel o simulación local): mismo camino que una alerta real. */
+  const programar = useCallback((esc: EscenarioActivo, versiones: VersionGrabada[]) => {
+    cancelarSim.current?.();
+    const msgs = mensajesSimulados(versiones, esc.origen, esc.id);
+    setEscenario(esc);
+    setSimulando(true);
+    minimizar(null);
+    const cancelar = reproducir(msgs, () => reloj.current.ahora(), recibir);
+    const finS = Math.max(...versiones.map((v) => v.t)) + 60;
+    const fin = setTimeout(() => { setSimulando(false); setEscenario(null); }, Math.max(1000, (esc.origen + finS - reloj.current.ahora()) * 1000));
+    cancelarSim.current = () => { cancelar(); clearTimeout(fin); };
+  }, [recibir]);
+
+  // WebSocket con reconexión automática (espera creciente hasta 15 s)
   useEffect(() => {
     let ws: WebSocket | null = null;
     let cerrado = false;
@@ -141,18 +166,9 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     const abrir = () => {
       if (cerrado) return;
       setConexion("conectando");
-      try {
-        ws = new WebSocket(URL_WS);
-      } catch {
-        timer = setTimeout(abrir, espera);
-        return;
-      }
+      try { ws = new WebSocket(URL_WS); } catch { timer = setTimeout(abrir, espera); return; }
       wsRef.current = ws;
-      ws.onopen = () => {
-        espera = 1000;
-        setConexion("conectado");
-        setIntentoReporte((n) => n + 1);
-      };
+      ws.onopen = () => { espera = 1000; setConexion("conectado"); setIntentoReporte((n) => n + 1); };
       ws.onmessage = (ev) => {
         const m = leerMensaje(typeof ev.data === "string" ? ev.data : "");
         if (!m) return;
@@ -162,6 +178,15 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
           setEstaciones(m.estaciones_activas);
           setLatenciaDatos(m.latencia_datos_mediana_s);
           setConexion("conectado");
+        } else if (m.tipo === "estaciones") {
+          const t = Date.now() / 1000;
+          setIntensidades(Object.fromEntries(Object.entries(m.e).map(([k, v]) => [k, { ...v, t }])));
+        } else if (m.tipo === "simulacro" && m.repeticion) {
+          const id = m.id, origen = m.origen;
+          cargarRepeticion().then(() => programar({ id, origen, lat: EV10.lat, lon: EV10.lon, prof: EV10.prof_km, mag: EV10.magnitud,
+            nombre: "10 de agosto de 2026", fuente: "panel", repeticion: "10ago" }, diezago.versiones as VersionGrabada[])).catch(() => { /* sin datos */ });
+        } else if (m.tipo === "simulacro") {
+          programar({ id: m.id, origen: m.origen, lat: m.lat, lon: m.lon, prof: m.prof, mag: m.mag, nombre: m.nombre, fuente: "panel" }, m.versiones);
         } else recibir(m);
       };
       ws.onclose = () => {
@@ -173,7 +198,6 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
       ws.onerror = () => ws?.close();
     };
     abrir();
-    // Vigilante: si pasan 20 s sin latidos con la conexión abierta, se marca y se reconecta
     const vigilante = setInterval(() => {
       if (ws?.readyState === WebSocket.OPEN && ultimoLatido.current && Date.now() - ultimoLatido.current > 20000) {
         setConexion("sin-latidos");
@@ -181,79 +205,96 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
       }
     }, 5000);
     const alVolver = () => {
-      if (document.visibilityState === "visible" && ws && ws.readyState > WebSocket.OPEN) {
-        clearTimeout(timer);
-        espera = 1000;
-        abrir();
-      }
+      if (document.visibilityState === "visible" && ws && ws.readyState > WebSocket.OPEN) { clearTimeout(timer); espera = 1000; abrir(); }
     };
     document.addEventListener("visibilitychange", alVolver);
-    return () => {
-      cerrado = true;
-      clearTimeout(timer);
-      clearInterval(vigilante);
-      document.removeEventListener("visibilitychange", alVolver);
-      ws?.close();
-    };
-  }, [recibir, intento]);
+    return () => { cerrado = true; clearTimeout(timer); clearInterval(vigilante); document.removeEventListener("visibilitychange", alVolver); ws?.close(); };
+  }, [recibir, programar, intento]);
 
   const alerta = alertaPrincipal(s.e);
-  const enAlerta = !!alerta && alerta.fase !== "cancelada";
+  const enMovimiento = (!!alerta && alerta.fase !== "cancelada") || !!escenario;
 
-  // Reloj de la interfaz: 10 veces por segundo durante una alerta, una vez por segundo en calma
+  // Reloj de la interfaz: 10 veces por segundo durante un sismo, una vez por segundo en calma
   useEffect(() => {
     const id = setInterval(() => {
       const t = reloj.current.ahora();
       setAhora(t);
       despachar({ tipo: "limpiar", ahora: t });
-    }, enAlerta ? 100 : 1000);
+    }, enMovimiento ? 100 : 1000);
     return () => clearInterval(id);
-  }, [enAlerta]);
+  }, [enMovimiento]);
 
-  // Sonido, vibración y voz
-  const anunciado = useRef<Record<string, { fase: string; ultimoSeg: number; llego: boolean }>>({});
+  // Sirena (MP3), vibración y voz
+  const anunciado = useRef<Record<string, { fase: string; llego: boolean; ultimoSeg: number }>>({});
   useEffect(() => {
     if (!alerta) return;
-    const reg = (anunciado.current[alerta.id] ??= { fase: "", ultimoSeg: Infinity, llego: false });
+    const reg = (anunciado.current[alerta.id] ??= { fase: "", llego: false, ultimoSeg: Infinity });
     const seg = segundosParaS(alerta, prefs.ciudad, ahora);
     if (reg.fase !== alerta.fase) {
       const primera = reg.fase === "";
       reg.fase = alerta.fase;
       if (alerta.fase === "cancelada") {
+        detenerSirenaMp3();
         if (!primera && prefs.voz) hablar("Alerta cancelada. No era un sismo fuerte.");
         return;
       }
-      if (primera || alerta.fase === "confirmada") {
-        if (prefs.sonido && audioActivo()) sirena(primera ? 3 : 1.5);
-        if (prefs.vibracion) vibrar([400, 150, 400, 150, 800]);
-        if (primera && prefs.voz) {
-          const n = seg !== null && seg > 1 ? `. Onda S en ${prefs.ciudad} en ${Math.floor(seg)} segundos` : "";
-          setTimeout(() => hablar(`Alerta sísmica${n}. Agáchese, cúbrase y sujétese.`), prefs.sonido ? 3000 : 0);
-        }
+      if (primera) {
+        if (prefs.sonido && audioActivo()) sirenaMp3();
+        if (prefs.vibracion) vibrar([500, 150, 500, 150, 900]);
       }
     }
     if (alerta.fase === "cancelada" || seg === null) return;
     const entero = Math.ceil(seg);
-    if (seg > 0 && entero < reg.ultimoSeg && entero <= 30) {
+    if (seg > 0 && entero < reg.ultimoSeg && entero <= 5) {
       reg.ultimoSeg = entero;
-      if (prefs.sonido && audioActivo() && ahora - alerta.recibidaEn > 3) pitido(entero <= 3);
-      if (prefs.vibracion && entero <= 3) vibrar(120);
+      if (prefs.vibracion) vibrar(140);
     }
     if (seg <= 0 && !reg.llego && seg > -5) {
       reg.llego = true;
-      if (prefs.sonido && audioActivo()) tonoFinal();
       if (prefs.vibracion) vibrar([1000, 200, 1000]);
     }
   }, [alerta, ahora, prefs]);
 
-  // Al llegar una alerta nueva, se vuelve a mostrar aunque la anterior se haya minimizado
   useEffect(() => {
     if (alerta && minimizada && minimizada !== alerta.id) minimizar(null);
   }, [alerta, minimizada]);
+  useEffect(() => { if (!alerta) detenerSirenaMp3(); }, [alerta]);
 
-  // Reporte al panel de la charla: al conectar, al cambiar ajustes, con cada alerta (máx. 1 por segundo) y cada 60 s.
-  // Solo lo necesario: tipo de dispositivo, lugar, si el sonido está activo, la alerta recibida y, si la persona
-  // aceptó, su ubicación redondeada a ~1 km. Además mantiene viva la conexión (API Gateway corta a los 10 min).
+  // Ubicación: se pide sola al abrir la página; el navegador muestra su propio permiso
+  const pedirUbicacion = useCallback(() => {
+    if (!("geolocation" in navigator)) { setEstadoUbicacion("no-disponible"); return; }
+    setEstadoUbicacion("buscando");
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        const pos = redondear({ lat: p.coords.latitude, lon: p.coords.longitude }, 3);
+        if (!dentroDeColombia(pos)) { setEstadoUbicacion("fuera"); return; }
+        setUbicacion(pos);
+        setEstadoUbicacion("lista");
+        guardarLocal("sismoalerta.ubicacion", pos);
+        setPrefs((v) => { const n = { ...v, ciudad: "Mi ubicación" as Lugar }; guardarLocal("sismoalerta.prefs", n); return n; });
+      },
+      (err) => setEstadoUbicacion(err.code === err.PERMISSION_DENIED ? "denegada" : "no-disponible"),
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000 },
+    );
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (leerUbicacion()) { pedirUbicacion(); return; }      // refresca en silencio
+      const perm = (navigator as Navigator & { permissions?: Permissions }).permissions;
+      if (!perm?.query) { pedirUbicacion(); return; }
+      perm.query({ name: "geolocation" as PermissionName }).then((r) => { if (r.state !== "denied") pedirUbicacion(); else setEstadoUbicacion("denegada"); })
+        .catch(() => pedirUbicacion());
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [pedirUbicacion]);
+  const olvidarUbicacion = useCallback(() => {
+    setUbicacion(null);
+    setEstadoUbicacion("sin-pedir");
+    try { localStorage.removeItem("sismoalerta.ubicacion"); } catch { /* modo privado */ }
+    setPrefs((v) => { const n = { ...v, ciudad: v.ciudad === "Mi ubicación" ? ("Pereira" as Lugar) : v.ciudad }; guardarLocal("sismoalerta.prefs", n); return n; });
+  }, []);
+
+  // Reporte al panel de la charla (al conectar, al cambiar algo, con cada alerta y cada 60 s; mantiene viva la conexión)
   const ultimoReporte = useRef(0);
   const reportar = useCallback(() => {
     const ws = wsRef.current;
@@ -264,71 +305,26 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     const seg = a ? segundosParaS(a, prefs.ciudad, ahoraS) : null;
     try {
       ws.send(JSON.stringify({
-        action: "reporte", ...dispositivo(), ciudad: prefs.ciudad, sonido: alertasActivas && prefs.sonido,
-        ...(pos ?? {}),
+        action: "reporte", ...dispositivo(), ciudad: prefs.ciudad, sonido: alertasActivas && prefs.sonido, ...(pos ?? {}),
         ...(a ? { alerta: { id: a.id, version: a.version, fase: a.fase, retraso_s: +a.retrasoS.toFixed(2), segundos: seg === null ? undefined : +seg.toFixed(1), prueba: a.prueba } } : {}),
       }));
       ultimoReporte.current = Date.now();
-    } catch {
-      /* se reintenta en el próximo reporte */
-    }
+    } catch { /* siguiente reporte */ }
   }, [s.e, prefs, ubicacion, alertasActivas]);
+  const reportarRef = useRef(reportar);
+  reportarRef.current = reportar;
   const versionPrincipal = alerta ? `${alerta.id}:${alerta.version}` : "";
   useEffect(() => {
-    const espera = Math.max(0, 1000 - (Date.now() - ultimoReporte.current));
-    const t = setTimeout(reportar, espera);
+    const t = setTimeout(() => reportarRef.current(), Math.max(0, 1000 - (Date.now() - ultimoReporte.current)));
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [versionPrincipal, prefs, ubicacion, alertasActivas, intentoReporte]);
   useEffect(() => {
     const id = setInterval(() => reportarRef.current(), 60000);
     return () => clearInterval(id);
   }, []);
-  const reportarRef = useRef(reportar);
-  reportarRef.current = reportar;
-
-  const pedirUbicacion = useCallback(() => {
-    if (!("geolocation" in navigator)) { setEstadoUbicacion("no-disponible"); return; }
-    setEstadoUbicacion("buscando");
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        const pos = redondear({ lat: p.coords.latitude, lon: p.coords.longitude }, 3);
-        if (!dentroDeColombia(pos)) { setEstadoUbicacion("fuera"); return; }
-        setUbicacion(pos);
-        setEstadoUbicacion("lista");
-        try { localStorage.setItem("sismoalerta.ubicacion", JSON.stringify(pos)); } catch { /* modo privado */ }
-        setPrefs((v) => {
-          const n = { ...v, ciudad: "Mi ubicación" as Lugar };
-          try { localStorage.setItem("sismoalerta.prefs", JSON.stringify(n)); } catch { /* modo privado */ }
-          return n;
-        });
-      },
-      (err) => setEstadoUbicacion(err.code === err.PERMISSION_DENIED ? "denegada" : "no-disponible"),
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000 },
-    );
-  }, []);
-
-  const olvidarUbicacion = useCallback(() => {
-    setUbicacion(null);
-    setEstadoUbicacion("sin-pedir");
-    try { localStorage.removeItem("sismoalerta.ubicacion"); } catch { /* modo privado */ }
-    setPrefs((v) => {
-      const n = { ...v, ciudad: v.ciudad === "Mi ubicación" ? ("Pereira" as Lugar) : v.ciudad, compartir: false };
-      try { localStorage.setItem("sismoalerta.prefs", JSON.stringify(n)); } catch { /* modo privado */ }
-      return n;
-    });
-  }, []);
 
   const cambiarPrefs = useCallback((p: Partial<Preferencias>) => {
-    setPrefs((v) => {
-      const n = { ...v, ...p };
-      try {
-        localStorage.setItem("sismoalerta.prefs", JSON.stringify(n));
-      } catch {
-        /* modo privado */
-      }
-      return n;
-    });
+    setPrefs((v) => { const n = { ...v, ...p }; guardarLocal("sismoalerta.prefs", n); return n; });
   }, []);
 
   const activarAlertas = useCallback(async () => {
@@ -336,48 +332,49 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     setAlertasActivas(ok);
     setPantalla(await mantenerPantalla());
     if (prefs.vibracion) vibrar(60);
-  }, [prefs.vibracion]);
+    if (!ubicacionRef.current) pedirUbicacion();
+  }, [prefs.vibracion, pedirUbicacion]);
 
   const detenerSimulacion = useCallback(() => {
     cancelarSim.current?.();
     cancelarSim.current = null;
     setSimulando(false);
+    setEscenario(null);
+    detenerSirenaMp3();
   }, []);
 
-  const simular = useCallback(() => {
-    detenerSimulacion();
-    const vs = diezago.versiones as VersionGrabada[];
-    // la preliminar sale 1 s después de tocar el botón (el sismo "ocurrió" 15 s antes)
+  /** Simulación SOLO en este teléfono: un escenario del simulador o, por defecto, el 10 de agosto. */
+  const simular = useCallback((e?: Escenario & { versiones: VersionGrabada[] }) => {
+    const vs = e?.versiones ?? (diezago.versiones as VersionGrabada[]);
+    if (!vs.length) return;
+    // el sismo "ocurre" para que la primera alerta salga 1 s después del toque
     const origen = reloj.current.ahora() - vs[0].t + 1;
-    const id = `prueba-${Math.round(origen)}`;
-    const msgs = mensajesSimulados(vs, origen, id);
-    setSimulando(true);
-    minimizar(null);
-    const cancelar = reproducir(msgs, () => reloj.current.ahora(), recibir);
-    const fin = setTimeout(() => setSimulando(false), (vs[vs.length - 1].t - vs[0].t + 2) * 1000);
-    cancelarSim.current = () => {
-      cancelar();
-      clearTimeout(fin);
-    };
-  }, [detenerSimulacion, recibir]);
+    const base = e ?? { lat: EV10.lat, lon: EV10.lon, prof: EV10.prof_km, mag: EV10.magnitud, nombre: "10 de agosto de 2026" };
+    programar({ ...base, id: `prueba-${Math.round(origen)}`, origen, fuente: "local" }, vs);
+  }, [programar]);
 
-  const valor: Valor = useMemo(
-    () => ({
-      conexion, estaciones, latenciaDatos, ahora, alerta, prefs, cambiarPrefs, alertasActivas, pantallaEncendida,
-      activarAlertas, simular, detenerSimulacion, simulando, minimizada, minimizar,
-      desfaseReloj: reloj.current.desfase,
-      sincronizado: reloj.current.sincronizado,
-      registro: Object.values(s.registro).sort((a, b) => b.recibidaEn - a.recibidaEn),
-      reconectar: () => setIntento((i) => i + 1),
-      segundosS: (a: Alerta, c?: Lugar) => segundosParaS(a, c ?? prefs.ciudad, ahora),
-      ubicacion, estadoUbicacion, pedirUbicacion, olvidarUbicacion,
-      activacionAbierta,
-      abrirActivacion: () => { activarAlertas(); setActivacion(true); },
-      cerrarActivacion: () => setActivacion(false),
-    }),
-    [conexion, estaciones, latenciaDatos, ahora, alerta, prefs, cambiarPrefs, alertasActivas, pantallaEncendida,
-      activarAlertas, simular, detenerSimulacion, simulando, minimizada, s.registro, ubicacion, estadoUbicacion, pedirUbicacion, olvidarUbicacion, activacionAbierta],
-  );
+  /** Repite el 10 de agosto SOLO en este teléfono, empezando `antes` segundos antes de las 07:34. */
+  const repetir = useCallback((antes = 30) => {
+    cargarRepeticion().then(() => {
+      const origen = reloj.current.ahora() + antes;
+      programar({ id: `repeticion-local-${Math.round(origen)}`, origen, lat: EV10.lat, lon: EV10.lon, prof: EV10.prof_km, mag: EV10.magnitud,
+        nombre: "10 de agosto de 2026", fuente: "local", repeticion: "10ago" }, diezago.versiones as VersionGrabada[]);
+    }).catch(() => { /* sin datos */ });
+  }, [programar]);
+
+  const silenciar = useCallback(() => detenerSirenaMp3(), []);
+
+  const valor: Valor = useMemo(() => ({
+    conexion, estaciones, latenciaDatos, intensidades, ahora, alerta, escenario, prefs, cambiarPrefs, alertasActivas, pantallaEncendida,
+    activarAlertas, simular, repetir, detenerSimulacion, simulando, minimizada, minimizar, silenciar,
+    desfaseReloj: reloj.current.desfase,
+    sincronizado: reloj.current.sincronizado,
+    registro: Object.values(s.registro).sort((a, b) => b.recibidaEn - a.recibidaEn),
+    reconectar: () => setIntento((i) => i + 1),
+    segundosS: (a: Alerta, c?: Lugar) => segundosParaS(a, c ?? prefs.ciudad, ahora),
+    ubicacion, estadoUbicacion, pedirUbicacion, olvidarUbicacion,
+  }), [conexion, estaciones, latenciaDatos, intensidades, ahora, alerta, escenario, prefs, cambiarPrefs, alertasActivas, pantallaEncendida,
+    activarAlertas, simular, repetir, detenerSimulacion, simulando, minimizada, silenciar, s.registro, ubicacion, estadoUbicacion, pedirUbicacion, olvidarUbicacion]);
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }
 

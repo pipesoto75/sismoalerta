@@ -1,30 +1,23 @@
-// Marca de SismoAlerta: el epicentro (magma) y tres frentes de onda que se abren hacia la ciudad.
+// Marca de SismoAlerta: un pin de ubicación con un sismograma dentro. Dice las dos cosas que hace la app:
+// escucha la tierra (el sismograma: calma, onda P, onda S, coda) y le avisa a usted, donde está (el pin).
+const TRAZA = "M14 26 L16.3 26 L18.6 24.2 L20.9 28.1 L23.2 23.3 L25.5 27.5 L27.8 17.8 L30.1 37.3 L32.4 11 L34.7 40 L37 18.7 L39.3 32.3 L41.6 22.7 L43.9 28.4 L46.2 26 L50 26";
+const PIN = "M32 3C19 3 8.5 13.3 8.5 26.1 8.5 42.8 32 61 32 61s23.5-18.2 23.5-34.9C55.5 13.3 45 3 32 3Z";
+
 export function Marca({ className = "h-9 w-9", animada = false }: { className?: string; animada?: boolean }) {
   return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-      <rect x="1" y="1" width="46" height="46" rx="12" fill="#131B24" stroke="#F2EEE6" strokeOpacity=".14" />
-      <g fill="none" strokeLinecap="round" strokeWidth="3.2">
-        <path d="M14 23.5a10.5 10.5 0 0 1 10.5 10.5" stroke="#FF5533" pathLength={1} className={animada ? "trazo" : undefined} />
-        <path d="M14 15.5a18.5 18.5 0 0 1 18.5 18.5" stroke="#2EC4B6" pathLength={1} className={animada ? "trazo" : undefined}
-          style={animada ? { animationDelay: ".25s" } : undefined} />
-        <path d="M14 7.5a26.5 26.5 0 0 1 26.5 26.5" stroke="#F2EEE6" strokeOpacity=".45" pathLength={1}
-          className={animada ? "trazo" : undefined} style={animada ? { animationDelay: ".5s" } : undefined} />
-      </g>
-      <circle cx="14" cy="34" r="4.2" fill="#FF5533" />
-      <circle cx="14" cy="34" r="7.5" fill="none" stroke="#FF5533" strokeOpacity=".35" strokeWidth="1.5" />
+    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+      <path d={PIN} fill="#E5392B" />
+      <path d={TRAZA} fill="none" stroke="#fff" strokeWidth="2.9" strokeLinecap="round" strokeLinejoin="round"
+        pathLength={1} className={animada ? "trazo" : undefined} />
     </svg>
   );
 }
 
 export function Logo({ compacto = false }: { compacto?: boolean }) {
   return (
-    <span className="inline-flex items-center gap-2.5">
-      <Marca className="h-9 w-9 shrink-0" />
-      {!compacto && (
-        <span className="font-display text-[20px] font-bold leading-none tracking-[-0.02em]">
-          Sismo<span className="text-magma">Alerta</span>
-        </span>
-      )}
+    <span className="inline-flex items-center gap-2">
+      <Marca className="h-7 w-7 shrink-0" />
+      {!compacto && <span className="text-[17px] font-semibold leading-none tracking-[-0.01em]">Sismo<span className="text-magma">Alerta</span></span>}
     </span>
   );
 }

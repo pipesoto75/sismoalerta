@@ -81,6 +81,47 @@ real_s = {c: round(float(tiempo_s(meta["prof_km"], float(distancia_grados(meta["
           for c, (la, lo) in CIUDADES.items()}
 # versiones: hasta 90 s (la animación); se conservan todas las de los primeros 30 s
 versiones = [v for v in versiones if v["t"] <= 90]
+# intensidad instrumental de cada estación cada 0,5 s (para que el mapa se encienda como en GlobalQuake)
+from scipy.signal import butter, sosfiltfilt
+from sismoalerta.intensidad import mmi as mmi_de
+sos = butter(2, 0.075, btype="highpass", fs=fs, output="sos")
+T_I0, T_I1, DT_I = -5.0, 90.0, 0.5
+ids_int, series, picos = [], [], {}
+for k in sorted(sen):
+    v = sosfiltfilt(sos, sen[k])
+    i0 = int((origen + T_I0 - t0) * fs)
+    paso = int(DT_I * fs)
+    fila = []
+    for j in range(int((T_I1 - T_I0) / DT_I)):
+        ia, ib = i0 + j * paso, i0 + (j + 1) * paso
+        seg = v[max(ia, 0):max(ib, 1)]
+        if ia < 0 or ib > len(v) or seg.size < 2:
+            fila.append(10); continue
+        pgv = float(np.abs(seg).max()) * 100; pga = float(np.abs(np.diff(seg)).max()) * fs * 100
+        fila.append(int(round(mmi_de(pga, pgv) * 10)))
+    ids_int.append(k); series.append(fila)
+    seg = v[int((origen - t0) * fs): int((origen + T_I1 - t0) * fs)]
+    pga_max = float(np.abs(np.diff(seg)).max()) * fs * 100 if seg.size > 1 else 0.0
+    picos[k] = {"pga": round(pga_max, 1), "mmi": round(max(fila) / 10, 1)}
+intensidad = {"t0": T_I0, "dt": DT_I, "ids": ids_int, "mmi": series, "picos": picos}
+
+# repeticion.json: los registros de cada estación desde 65 s antes del sismo, para repetir el 10 de agosto en el
+# monitor "en tiempo real" (lo dispara el presentador desde el panel). Cada 0,5 s: intensidad ×10 y PGA ×10 (gal);
+# -1 donde la estación no tenía datos. Se carga aparte (import dinámico) para no engordar la app.
+R0, R1 = -65.0, 90.0
+rep_mmi, rep_pga = [], []
+for k in ids_int:
+    v = sosfiltfilt(sos, sen[k]); paso = int(DT_I * fs); i0 = int((origen + R0 - t0) * fs)
+    fm, fp = [], []
+    for j in range(int((R1 - R0) / DT_I)):
+        ia, ib = i0 + j * paso, i0 + (j + 1) * paso
+        if ia < 0 or ib > len(v):
+            fm.append(-1); fp.append(-1); continue
+        seg = v[ia:ib]
+        pgv = float(np.abs(seg).max()) * 100; pga = float(np.abs(np.diff(seg)).max()) * fs * 100
+        fm.append(int(round(mmi_de(pga, pgv) * 10))); fp.append(int(round(pga * 10)))
+    rep_mmi.append(fm); rep_pga.append(fp)
+
 import datetime
 hl = datetime.datetime.fromtimestamp(origen, datetime.timezone(datetime.timedelta(hours=-5)))
 guardar("diezago.json", {
@@ -90,7 +131,9 @@ guardar("diezago.json", {
     "latencia_nube_s": a.latencia,
     "s_real": real_s,
     "detecciones": sorted(picks.values(), key=lambda p: p["t"]),
-    "versiones": versiones})
+    "versiones": versiones,
+    "intensidad": intensidad})
+guardar("repeticion.json", {"t0": R0, "dt": DT_I, "ids": ids_int, "mmi": rep_mmi, "pga": rep_pga})
 # sismograma de las estaciones más cercanas (envolvente min/max cada 0,1 s, normalizada) para la página del 10 de agosto
 trazas = []
 cercanas = sorted(picks, key=lambda e: float(distancia_grados(meta["lat"], meta["lon"], *coords[e])))

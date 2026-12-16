@@ -8,3 +8,6 @@ datos/10ago
 **/__pycache__
 .pytest_cache
 *.md
+app
+scripts
+*.zip

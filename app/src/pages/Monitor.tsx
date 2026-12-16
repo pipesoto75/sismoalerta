@@ -1,0 +1,236 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useSismo } from "../hooks/SismoAlerta";
+import { useMapaVivo } from "../hooks/useMapaVivo";
+import { colorIntensidad, grado, mmiDesdePga } from "../lib/intensidad";
+import { ciudadMasCercana } from "../lib/ubicacion";
+import { CIUDADES } from "../lib/tipos";
+import { Icon } from "../components/Icon";
+import { MapaMonitor } from "../components/MapaMonitor";
+import { Sismograma } from "../components/Sismograma";
+import { fmt, nombreLugar } from "../components/ui";
+import { fechaCol, horaCol } from "../lib/repeticion";
+import diezago from "../data/diezago.json";
+
+/** Monitor en vivo: barra lateral con el estado y el mapa con las 137 estaciones según la intensidad que registran. */
+export default function Monitor() {
+  const s = useSismo();
+  const vivo = useMapaVivo();
+  const enCurso = !!s.escenario || (!!s.alerta && s.alerta.fase !== "cancelada");
+  const etiquetas = s.alerta && s.alerta.fase !== "cancelada"
+    ? Object.fromEntries(CIUDADES.map((c) => { const x = s.segundosS(s.alerta!, c); return [c, x === null ? "" : x <= 0 ? "llegó" : `${Math.ceil(x)} s`]; }))
+    : {};
+  const sacudidas = s.alerta ? CIUDADES.filter((c) => (s.segundosS(s.alerta!, c) ?? 1) <= 0) : [];
+  const [sis, setSis] = useState<string | null>(null);
+  const tSis = s.escenario?.repeticion ? Math.round(vivo.t * 4) / 4 : null;
+
+  return (
+    <section className="flex flex-col pb-16 lg:h-[calc(100dvh-56px-var(--franja,0px))] lg:flex-row lg:pb-0">
+      <aside className="delgado order-2 border-borde lg:order-1 lg:w-[360px] lg:shrink-0 lg:overflow-y-auto lg:border-r">
+        <Estado enCurso={enCurso} t={vivo.t} />
+        <SuLugar />
+        <PanelPga mmi={vivo.mmi} pga={vivo.pga} />
+        <MasIntensas mmi={vivo.mmi} pga={vivo.pga} onElegir={setSis} />
+        <Registro />
+        <div className="grid grid-cols-2 gap-2 p-4">
+          {s.simulando ? (
+            <button type="button" onClick={s.detenerSimulacion} className="btn-o col-span-2"><Icon nombre="pausa" className="h-4 w-4" />{s.escenario?.repeticion ? "Detener la repetición" : "Detener simulación"}</button>
+          ) : (<>
+            <button type="button" onClick={() => { if (!s.alertasActivas) s.activarAlertas(); s.repetir(20); }} className="btn-o col-span-2"><Icon nombre="historial" className="h-4 w-4" />Repetir el 10 de agosto aquí</button>
+            <button type="button" onClick={() => { if (!s.alertasActivas) s.activarAlertas(); s.simular(); }} className="btn-o"><Icon nombre="sirena" className="h-4 w-4" />Probar alerta</button>
+            <Link to="/simulador" className="btn-o"><Icon nombre="mapa" className="h-4 w-4" />Simulador</Link>
+          </>)}
+        </div>
+      </aside>
+      <div className="relative order-1 h-[62vh] lg:order-2 lg:h-full lg:flex-1">
+      <MapaMonitor className="h-full w-full" intensidades={vivo.mmi} pgas={vivo.pga} frentes={vivo.frentes}
+        epicentro={vivo.epicentro} epicentroReal={vivo.epicentroReal} usuario={s.ubicacion}
+        ciudadDestacada={s.prefs.ciudad} etiquetasCiudad={etiquetas} ciudadesSacudidas={sacudidas} convenciones="compactas" rotularPga seguir={vivo.epicentro ?? vivo.epicentroReal ?? null}
+        onSismograma={setSis}
+        titulo="Monitor en vivo de las estaciones sismológicas de Colombia" />
+        {sis && (
+          <div className="fixed inset-0 z-50 border-borde lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-auto lg:z-20 lg:h-[min(470px,70%)] lg:border-t">
+            <Sismograma id={sis} t={tSis} onCerrar={() => setSis(null)} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Repeticion({ t }: { t: number }) {
+  const s = useSismo();
+  const hora = diezago.evento.origen_unix + t;
+  const a = s.alerta && s.alerta.fase !== "cancelada" ? s.alerta : null;
+  return (
+    <div className="seccion bg-magma/[0.08]">
+      <p className="titulo-seccion"><span>Repetición con datos reales</span><span className="normal-case tracking-normal text-magma">{s.escenario?.fuente === "panel" ? "Desde el panel" : "En este dispositivo"}</span></p>
+      <p className="mt-2 text-[14px] text-hueso/60">{fechaCol(hora)} · hora de Colombia</p>
+      <p className="dato mt-0.5 text-[44px] leading-none tracking-tight">{horaCol(hora)}</p>
+      <p className="mt-2 text-[14px] text-hueso/75">
+        {t < 0 ? <>Las 137 estaciones transmiten lo que registraron esa mañana. El sismo empezará en <span className="dato text-hueso">{Math.ceil(-t)}</span> s.</>
+          : !a ? <>El sismo ya empezó (t = <span className="dato">+{fmt(t, 0)} s</span>). Las ondas viajan hacia las estaciones; el detector todavía no decide.</>
+          : <>{a.fase === "preliminar" ? "Alerta preliminar" : `Alerta confirmada · M ${a.magnitud ? fmt(a.magnitud) : "–"}`} con {a.nEstaciones} {a.nEstaciones === 1 ? "estación" : "estaciones"}, primera alerta {fmt(a.recibidaEn - (s.escenario?.origen ?? a.recibidaEn), 1)} s después del origen.</>}
+      </p>
+      <button type="button" onClick={s.detenerSimulacion} className="mt-3 text-[13px] text-hueso/55 underline underline-offset-4 hover:text-hueso">Detener la repetición</button>
+    </div>
+  );
+}
+
+function Estado({ enCurso, t }: { enCurso: boolean; t: number }) {
+  const s = useSismo();
+  const a = s.alerta;
+  if (s.escenario?.repeticion) return <Repeticion t={t} />;
+  const origen = s.escenario?.fuente === "panel" ? "Simulacro del presentador" : s.escenario ? "Simulación en este dispositivo" : a?.prueba ? "Alerta de prueba" : null;
+  return (
+    <div className={`seccion ${enCurso ? "bg-magma/[0.08]" : ""}`}>
+      <p className="titulo-seccion"><span>Estado de la red</span>{origen && <span className="normal-case tracking-normal text-magma">{origen}</span>}</p>
+      <p className="mt-2 text-[22px] font-semibold leading-tight">
+        {enCurso ? (a?.fase === "preliminar" ? "Alerta preliminar" : "Sismo en curso") : s.conexion === "conectado" ? "Sin actividad sísmica relevante" : "Reconectando con el detector"}
+      </p>
+      {enCurso && a ? (
+        <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-md border border-borde bg-borde text-center">
+          {[["Magnitud", a.magnitud ? fmt(a.magnitud) : "≥ 5,8"], ["Estaciones", String(a.nEstaciones)], ["Desde el inicio", t > 0 ? `${fmt(t, 0)} s` : "–"]].map(([k, v]) => (
+            <div key={k} className="bg-noche py-2"><dt className="text-[11.5px] text-hueso/50">{k}</dt><dd className="dato text-[18px]">{v}</dd></div>
+          ))}
+        </dl>
+      ) : (
+        <dl className="mt-3 grid grid-cols-2 gap-y-1 text-[13.5px]">
+          <dt className="text-hueso/55">Estaciones transmitiendo</dt><dd className="dato text-right">{s.estaciones ?? "–"}</dd>
+          <dt className="text-hueso/55">Retraso de los datos</dt><dd className="dato text-right">{s.latenciaDatos === null ? "–" : `${fmt(s.latenciaDatos)} s`}</dd>
+          <dt className="text-hueso/55">Conexión</dt><dd className="text-right">{s.conexion === "conectado" ? "En línea" : "Reintentando"}</dd>
+        </dl>
+      )}
+    </div>
+  );
+}
+
+function SuLugar() {
+  const s = useSismo();
+  const seg = s.alerta && s.alerta.fase !== "cancelada" ? s.segundosS(s.alerta) : null;
+  const cerca = s.ubicacion ? ciudadMasCercana(s.ubicacion) : null;
+  return (
+    <div className="seccion">
+      <p className="titulo-seccion"><span>Su lugar</span><Link to="/ajustes" className="normal-case tracking-normal text-hueso/50 hover:text-hueso">Cambiar</Link></p>
+      <p className="mt-2 text-[16px] font-medium">
+        {s.prefs.ciudad === "Mi ubicación" && cerca ? <>Su ubicación <span className="text-hueso/50">· a {Math.round(cerca.km)} km de {cerca.ciudad}</span></> : nombreLugar(s.prefs.ciudad)}
+      </p>
+      {seg !== null ? (
+        <p className="mt-2 flex items-baseline gap-2">
+          <span className="dato text-[48px] leading-none text-magma">{seg <= 0 ? "0" : Math.ceil(seg)}</span>
+          <span className="text-[14px] text-hueso/70">{seg <= 0 ? "la onda S está llegando" : "segundos para la onda S"}</span>
+        </p>
+      ) : (
+        <p className="mt-1 text-[13.5px] text-hueso/55">
+          {s.alertasActivas ? "Sonido activo. Deje esta página abierta." : "Toque «Activar alertas» arriba para que este teléfono suene."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function MasIntensas({ mmi, pga, onElegir }: { mmi: Record<string, number>; pga: Record<string, number>; onElegir: (id: string) => void }) {
+  const top = Object.entries(mmi).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  return (
+    <div className="seccion">
+      <p className="titulo-seccion"><span>Estaciones más intensas</span><span className="normal-case tracking-normal">toque para ver el sismograma</span></p>
+      {top.length ? (
+        <table className="mt-2 w-full text-[13.5px]">
+          <tbody>
+            {top.map(([id, m]) => (
+              <tr key={id} onClick={() => onElegir(id)} title="Ver sismograma" className="cursor-pointer border-b border-borde/60 last:border-0 hover:bg-hueso/[0.04]">
+                <td className="w-10 py-1.5"><span className="inline-block w-8 rounded-sm py-px text-center font-mono text-[12px] font-semibold text-[#0B0D10]" style={{ background: colorIntensidad(m) }}>{grado(m).romano}</span></td>
+                <td className="font-mono">{id}</td>
+                <td className="text-right font-mono text-hueso/60">{pga[id] !== undefined ? `${fmt(pga[id], 1)} cm/s²` : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="mt-2 text-[13.5px] text-hueso/50">Ninguna estación registra movimiento perceptible (intensidad II o más).</p>
+      )}
+    </div>
+  );
+}
+
+function Registro() {
+  const s = useSismo();
+  if (!s.registro.length) return null;
+  return (
+    <div className="seccion">
+      <p className="titulo-seccion"><span>Alertas de esta sesión</span></p>
+      <ul className="mt-2 space-y-1.5 text-[13.5px]">
+        {s.registro.slice(0, 5).map((a) => (
+          <li key={a.id} className="flex items-center justify-between gap-2">
+            <span>{a.fase === "cancelada" ? "Cancelada" : a.magnitud ? `M ${fmt(a.magnitud)}` : "Preliminar"}<span className="text-hueso/50"> · {a.nEstaciones} est.{a.prueba ? " · simulacro" : ""}</span></span>
+            <span className="font-mono text-hueso/50">{new Date(a.recibidaEn * 1000).toLocaleTimeString("es-CO", { hour12: false, timeZone: "America/Bogota" })}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Aceleración del suelo de la red, como el panel de JQuake: PGA máximo (y dónde), PGA promedio de las estaciones que
+ * se mueven y su historia de los últimos 2 minutos en escala logarítmica (0,1 a 1.000 gal).
+ */
+function PanelPga({ mmi, pga }: { mmi: Record<string, number>; pga: Record<string, number> }) {
+  const actual = useRef({ mmi, pga });
+  actual.current = { mmi, pga };
+  const [hist, setHist] = useState<{ max: number; prom: number }[]>([]);
+  useEffect(() => {
+    const id = setInterval(() => {
+      const { mmi: m, pga: p } = actual.current;
+      const vals = Object.entries(p).filter(([k]) => (m[k] ?? 0) >= 2).map(([, v]) => v);
+      const max = vals.length ? Math.max(...vals) : 0;
+      const prom = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+      setHist((h) => [...h.slice(-239), { max, prom }]);
+    }, 500);
+    return () => clearInterval(id);
+  }, []);
+  const moviendose = Object.entries(pga).filter(([k]) => (mmi[k] ?? 0) >= 2);
+  const top = moviendose.sort((a, b) => b[1] - a[1])[0];
+  const prom = moviendose.length ? moviendose.reduce((a, [, v]) => a + v, 0) / moviendose.length : 0;
+  const fuertes = moviendose.filter(([, v]) => v >= 10).length;
+  const W = 320, H = 86, y = (v: number) => H - 4 - ((Math.log10(Math.max(0.1, v)) + 1) / 4) * (H - 16);
+  const linea = (campo: "max" | "prom") => hist.map((h, i) => `${i ? "L" : "M"}${((i + 240 - hist.length) / 239 * W).toFixed(1)} ${y(h[campo]).toFixed(1)}`).join("");
+  const colorMax = top ? colorIntensidad(mmi[top[0]] ?? mmiDesdePga(top[1])) : "#7A808A";
+  return (
+    <div className="seccion">
+      <p className="titulo-seccion"><span>Aceleración del suelo (PGA)</span><span className="normal-case tracking-normal">gal = cm/s²</span></p>
+      <div className="mt-2 grid grid-cols-3 gap-px overflow-hidden rounded-md border border-borde bg-borde">
+        <div className="bg-noche px-2.5 py-2">
+          <p className="text-[11.5px] text-hueso/50">Máximo</p>
+          <p className="dato text-[20px] leading-tight" style={{ color: top ? colorMax : undefined }}>{top ? fmt(top[1], top[1] >= 100 ? 0 : 1) : "–"}</p>
+          <p className="truncate font-mono text-[11.5px] text-hueso/45">{top ? top[0] : "sin movimiento"}</p>
+        </div>
+        <div className="bg-noche px-2.5 py-2">
+          <p className="text-[11.5px] text-hueso/50">Promedio</p>
+          <p className="dato text-[20px] leading-tight">{moviendose.length ? fmt(prom, prom >= 100 ? 0 : 1) : "–"}</p>
+          <p className="text-[11.5px] text-hueso/45">{moviendose.length} estaciones</p>
+        </div>
+        <div className="bg-noche px-2.5 py-2">
+          <p className="text-[11.5px] text-hueso/50">Sobre 10 gal</p>
+          <p className="dato text-[20px] leading-tight">{fuertes}</p>
+          <p className="text-[11.5px] text-hueso/45">estaciones</p>
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="mt-3 h-[86px] w-full" role="img" aria-label="PGA máximo y promedio de la red en los últimos dos minutos">
+        {[1, 10, 100, 1000].map((g) => (
+          <g key={g}>
+            <line x1={0} x2={W} y1={y(g)} y2={y(g)} stroke="#ECECE8" strokeOpacity=".08" />
+            <text x={W - 2} y={y(g) - 2} textAnchor="end" fontSize={9.5} fill="#ECECE8" fillOpacity=".35" fontFamily="IBM Plex Mono">{g}</text>
+          </g>
+        ))}
+        {hist.length > 1 && <path d={linea("prom")} fill="none" stroke="#5AA9DC" strokeWidth={1.3} />}
+        {hist.length > 1 && <path d={linea("max")} fill="none" stroke={colorMax} strokeWidth={1.8} />}
+      </svg>
+      <div className="mt-1 flex gap-4 text-[11.5px] text-hueso/50">
+        <span className="flex items-center gap-1.5"><span className="h-0.5 w-4" style={{ background: colorMax }} />máximo</span>
+        <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-onda" />promedio</span>
+        <span className="ml-auto">últimos 2 min</span>
+      </div>
+    </div>
+  );
+}

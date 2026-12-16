@@ -32,7 +32,32 @@ export interface MensajeSismo {
   prueba?: boolean;               // alerta de prueba (scripts/alerta_prueba.py) o simulación local
 }
 
-export type Mensaje = Latido | MensajeSismo;
+/** Intensidad instrumental en vivo de cada estación (detector, cada 1–5 s). */
+export interface MensajeEstaciones {
+  tipo: "estaciones";
+  t: number;
+  e: Record<string, { mmi: number; pga: number }>;
+}
+
+/** Sismo simulado desde el panel de la charla: cada teléfono lo reproduce en sincronía con el reloj del servidor. */
+export interface MensajeSimulacro {
+  tipo: "simulacro";
+  id: string;
+  origen: number;
+  nombre: string;
+  lat: number;
+  lon: number;
+  prof: number;
+  mag: number;
+  /** Si existe, no es un sismo inventado: se repite el 10 de agosto con los registros reales de las estaciones. */
+  repeticion?: "10ago";
+  versiones: {
+    v: number; t: number; preliminar: boolean; lat: number; lon: number; prof: number | null; mag: number | null; n: number;
+    cuenta: Partial<Record<Ciudad, number>>;
+  }[];
+}
+
+export type Mensaje = Latido | MensajeSismo | MensajeEstaciones | MensajeSimulacro;
 
 export type FaseAlerta = "preliminar" | "confirmada" | "cancelada";
 

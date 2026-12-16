@@ -44,6 +44,8 @@ class EstadoEstacion:
     t_fin: float | None = None         # tiempo de la última muestra procesada
     activa: Deteccion | None = None
     pendientes: list = field(default_factory=list)   # detecciones cuyo Pd aún se está midiendo
+    pga_pico: float = 0.0              # máximos desde la última lectura (para la intensidad en el mapa)
+    pgv_pico: float = 0.0
 
     def __post_init__(self):
         self.sos_det = butter(4, C.BANDA, btype="bandpass", fs=self.fs, output="sos")
@@ -95,6 +97,10 @@ class Detector:
 
         # desplazamiento para Pd: pasa altos -> integración -> pasa altos
         v, e.zi_hp1 = sosfilt(e.sos_hp, x, zi=e.zi_hp1)
+        # movimiento del suelo para el mapa de intensidades (después del calentamiento del filtro)
+        if e.n >= C.CALENTAMIENTO_S * fs and v.size > 1:
+            e.pgv_pico = max(e.pgv_pico, float(np.max(np.abs(v))))
+            e.pga_pico = max(e.pga_pico, float(np.max(np.abs(np.diff(v)))) * fs)
         d = e.desp_acum + np.cumsum(v) / fs
         e.desp_acum = float(d[-1])
         d, e.zi_hp2 = sosfilt(e.sos_hp, d, zi=e.zi_hp2)

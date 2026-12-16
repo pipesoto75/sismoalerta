@@ -8,13 +8,14 @@ ejecución (fuentes y mapa incluidos).
 
 | Ruta | Qué hace |
 |---|---|
-| `/` | Estado de la red en vivo, mapa de las 137 estaciones, activar alertas, probar una alerta |
+| `/` | Monitor en vivo: mapa de Colombia con las 137 estaciones encendidas según su intensidad |
+| `/simulador` | Simulador de sismos: epicentro, magnitud, profundidad; intensidades, tiempos y alerta |
 | `/10-de-agosto` | Reconstrucción animada del M7,4 con datos reales: frentes de onda P y S, estaciones que disparan, sismogramas y aviso por ciudad |
 | `/como-funciona` | Arquitectura en AWS, presupuesto de tiempo, algoritmos, defensas contra falsas alarmas, costos |
 | `/que-hacer` | Agáchese, cúbrase y sujétese; casos especiales; después del sismo; mochila de emergencia |
 | `/ajustes` | Ciudad, sonido, vibración, voz, prueba de alerta, estado de la conexión |
 | `/charla` | Pantalla para proyectar: QR grande para que el público abra la app |
-| `/admin` | Panel del presentador (con clave): teléfonos conectados, alerta recibida, retraso, cuenta y mapa |
+| `/admin` | Panel del presentador (con clave): público en vivo y simulacros que llegan a todos los teléfonos |
 | `/privacidad` | Política de privacidad |
 
 ## Desarrollo
@@ -54,3 +55,9 @@ redondeada a ~1 km. Todo se borra a las 3 horas.
 - **Los mensajes no se creen a ciegas**: tamaño máximo, tipos y rangos verificados; lo inválido se ignora.
 - **Reloj del servidor**: la cuenta usa la hora del detector (mediana de los latidos), no la del teléfono.
 - **Una alerta, dos rutas**: el duplicado (directa + respaldo) se descarta por `id:versión`.
+
+## Sonido de la alerta
+
+`public/sonidos/alerta-sismica.mp3` es la alerta sísmica del Sistema de Alerta Sísmica Mexicano (SASMEX), aportada por
+el autor para la demostración académica. Sus derechos pertenecen a sus titulares; antes de un uso público fuera de la
+charla conviene pedir autorización o reemplazarla por un sonido propio (la app trae una sirena sintetizada de respaldo).

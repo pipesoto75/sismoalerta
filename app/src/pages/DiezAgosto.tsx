@@ -2,19 +2,32 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import diezago from "../data/diezago.json";
 import sismogramas from "../data/sismogramas.json";
+import { Sismograma } from "../components/Sismograma";
 import { agregarVersion, alertaPrincipal, estadoInicial } from "../lib/alerta";
 import { mensajesSimulados, type VersionGrabada } from "../lib/simulacion";
 import { distanciaGrados, radioFrente, tiempoS } from "../lib/tiempos";
 import { CIUDADES, type Ciudad, type Lugar } from "../lib/tipos";
 import { useSismo } from "../hooks/SismoAlerta";
 import { Icon } from "../components/Icon";
-import { Mapa } from "../components/Mapa";
+import { MapaMonitor } from "../components/MapaMonitor";
+import { colorIntensidad, grado } from "../lib/intensidad";
 import { Aparecer, Encabezado, Tarjeta, fmt } from "../components/ui";
 
 const EV = diezago.evento;
+// estaciones más cercanas al epicentro, para elegir sismograma
+const CERCANAS = [...new Set([...sismogramas.map((x) => x.est), ...diezago.detecciones.slice(0, 8).map((d) => d.est)])].slice(0, 10);
 const VERS = diezago.versiones as VersionGrabada[];
 const MSGS = mensajesSimulados(VERS, 0, "10ago");
 const PICKS = diezago.detecciones as { est: string; t: number; pd_cm: number }[];
+const INT = diezago.intensidad as { t0: number; dt: number; ids: string[]; mmi: number[][]; picos: Record<string, { pga: number; mmi: number }> };
+/** Intensidad registrada por cada estación en el instante t (datos reales, cada 0,5 s). */
+function intensidadesEn(t: number): Record<string, number> {
+  const i = Math.floor((t - INT.t0) / INT.dt);
+  const out: Record<string, number> = {};
+  if (i < 0) return out;
+  INT.ids.forEach((id, k) => { const v = INT.mmi[k][Math.min(i, INT.mmi[k].length - 1)] / 10; if (v >= 1.6) out[id] = v; });
+  return out;
+}
 const S_REAL = diezago.s_real as Record<Ciudad, number>;
 const T_MIN = -5, T_MAX = 75;
 const PRIMERA = VERS[0];
@@ -32,9 +45,10 @@ export default function DiezAgosto() {
   const { prefs, cambiarPrefs, ubicacion } = useSismo();
   const reducir = useReducedMotion();
   const [t, setT] = useState(T_MIN);
+  const [sisElegida, setSisElegida] = useState(CERCANAS[0]);
   const [jugando, setJugando] = useState(false);
   const [vel, setVel] = useState(1);
-  const [encuadre, setEncuadre] = useState<"eje" | "colombia">("eje");
+  const [encuadre, setEncuadre] = useState<"eje" | "colombia">("colombia");
   const ultimo = useRef<number | null>(null);
 
   useEffect(() => {
@@ -70,7 +84,8 @@ export default function DiezAgosto() {
     setJugando((j) => !j);
   };
 
-  const disparadas = useMemo(() => Object.fromEntries(PICKS.filter((p) => p.t <= t).map((p) => [p.est, t - p.t])), [t]);
+  const mmiAhora = useMemo(() => intensidadesEn(t), [Math.floor((t - INT.t0) / INT.dt)]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const pgaPico = useMemo(() => Object.fromEntries(Object.entries(INT.picos).map(([k, v]) => [k, v.pga])), []);
   const alerta = useMemo(() => {
     let e = estadoInicial;
     for (const { en, msg } of MSGS) if (en <= t) e = agregarVersion(e, msg, en, ubicacion);
@@ -99,42 +114,31 @@ export default function DiezAgosto() {
         </Aparecer>
       </section>
 
-      <section className="container-x grid gap-5 lg:grid-cols-[1.35fr_1fr]">
-        {/* Mapa y controles */}
-        <div className="card overflow-hidden p-0">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hueso/10 px-4 py-3">
-            <div className="flex items-center gap-2" role="group" aria-label="Encuadre del mapa">
+      <section className="mx-auto grid max-w-[1600px] gap-4 px-4 lg:h-[calc(100dvh-56px-32px)] lg:grid-cols-[1fr_380px]">
+        {/* mapa con las estaciones encendiéndose según la intensidad real que registraron */}
+        <div className="flex min-h-[520px] flex-col overflow-hidden rounded-lg border border-borde">
+          <MapaMonitor key={encuadre} encuadre={encuadre} className="relative flex-1" intensidades={mmiAhora} pgas={pgaPico}
+            epicentro={alerta && alerta.fase === "confirmada" ? alerta : null} epicentroReal={t >= 0 ? EV : null}
+            frentes={frentes} usuario={ubicacion} ciudadDestacada={ciudad} ciudadesSacudidas={sacudidas}
+            titulo="Mapa animado del sismo del 10 de agosto: intensidad registrada por cada estación y frentes de onda P y S" rotularPga convenciones
+            onSismograma={(id) => { setSisElegida(id); document.getElementById("sismogramas")?.scrollIntoView({ behavior: "smooth" }); }}>
+            <div className="absolute left-3 top-3 flex gap-1 rounded-md border border-borde bg-noche/90 p-1" role="group" aria-label="Encuadre del mapa">
               {(["eje", "colombia"] as const).map((e) => (
                 <button key={e} type="button" onClick={() => setEncuadre(e)} aria-pressed={encuadre === e}
-                  className={`rounded-md px-3 py-2 text-[14px] font-medium transition ${encuadre === e ? "bg-hueso text-noche" : "text-hueso/70 hover:text-hueso"}`}>
+                  className={`rounded-sm px-3 py-1.5 text-[13.5px] font-medium transition ${encuadre === e ? "bg-hueso text-noche" : "text-hueso/70 hover:text-hueso"}`}>
                   {e === "eje" ? "Eje Cafetero" : "Colombia"}
                 </button>
               ))}
             </div>
-            <span className="dato text-[22px]" aria-live="off">t = {t >= 0 ? "+" : ""}{fmt(t)} s</span>
-          </div>
-          <div className="relative">
-            <Mapa encuadre={encuadre} epicentro={alerta && alerta.fase === "confirmada" ? alerta : null} epicentroReal={t >= 0 ? EV : null}
-              frentes={frentes} disparadas={disparadas} ciudad={ciudad} sacudidas={sacudidas} usuario={ubicacion}
-              titulo="Mapa animado del sismo del 10 de agosto: estaciones que detectan y frentes de onda P y S" />
-            <div className="pointer-events-none absolute left-3 top-3 hidden flex-col gap-1.5 rounded-md bg-noche/80 p-2.5 text-[13px] backdrop-blur sm:flex">
-              <span className="flex items-center gap-2"><span className="h-0 w-5 border-t-2 border-dashed border-onda" />Onda P (aviso)</span>
-              <span className="flex items-center gap-2"><span className="h-0 w-5 border-t-2 border-magma" />Onda S (sacude)</span>
-              <span className="flex items-center gap-2"><svg viewBox="-6 -6 12 12" className="h-3 w-3"><path d="M0 -5 L4.5 3 L-4.5 3Z" fill="#2EC4B6" /></svg>Estación que detectó</span>
-              <span className="flex items-center gap-2"><span className="h-3 w-3 rounded-full border border-dashed border-hueso" />Epicentro USGS</span>
+            <div className="pointer-events-none absolute right-3 top-3 rounded-md border border-borde bg-noche/90 px-3 py-1.5">
+              <span className="dato text-[18px]">t = {t >= 0 ? "+" : ""}{fmt(t)} s</span>
             </div>
-          </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-hueso/10 px-4 py-2 text-[13px] text-hueso/75 sm:hidden">
-            <span className="flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dashed border-onda" />Onda P</span>
-            <span className="flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-magma" />Onda S</span>
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border border-dashed border-hueso" />Epicentro USGS</span>
-          </div>
-          <div className="border-t border-hueso/10 p-4">
+          </MapaMonitor>
+          <div className="border-t border-borde bg-basalto/60 p-3">
             <label htmlFor="tiempo" className="sr-only">Segundos desde el origen</label>
             <input id="tiempo" type="range" min={T_MIN} max={T_MAX} step={0.1} value={t}
-              onChange={(e) => { setJugando(false); setT(Number(e.target.value)); }}
-              className="w-full accent-[#FF5533]" />
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+              onChange={(e) => { setJugando(false); setT(Number(e.target.value)); }} className="control" />
+            <div className="mt-2 flex flex-wrap items-center gap-2">
               <button type="button" className="btn min-w-[132px]" onClick={alternar}>
                 <Icon nombre={jugando ? "pausa" : "play"} className="h-4 w-4" />{jugando ? "Pausar" : t >= T_MAX ? "Repetir" : "Reproducir"}
               </button>
@@ -144,61 +148,64 @@ export default function DiezAgosto() {
               <div className="ml-auto flex items-center gap-1" role="group" aria-label="Velocidad">
                 {[0.5, 1, 2].map((v) => (
                   <button key={v} type="button" onClick={() => setVel(v)} aria-pressed={vel === v}
-                    className={`min-h-[44px] rounded-md px-3 font-mono text-[14px] ${vel === v ? "bg-basalto text-hueso ring-1 ring-hueso/25" : "text-hueso/60"}`}>
+                    className={`min-h-[40px] rounded-sm px-3 font-mono text-[13.5px] ${vel === v ? "bg-hueso/10 text-hueso" : "text-hueso/50"}`}>
                     {String(v).replace(".", ",")}×
                   </button>
                 ))}
               </div>
             </div>
-            {reducir && <p className="mt-2 text-[13px] text-hueso/55">Movimiento reducido activado: use la barra para avanzar.</p>}
+            {reducir && <p className="mt-2 text-[13px] text-hueso/50">Movimiento reducido activado: use la barra para avanzar.</p>}
           </div>
         </div>
 
-        {/* Panel lateral */}
-        <div className="space-y-5">
-          <div className={`card ${alerta?.fase === "preliminar" ? "franjas border-magma/50" : alerta ? "border-magma/60" : ""}`}>
+        <div className="delgado space-y-4 lg:overflow-y-auto">
+          <div className={`panel p-4 ${alerta?.fase === "preliminar" ? "franjas border-magma/50" : alerta ? "border-magma/50" : ""}`}>
             <p className="label">Lo que ve un teléfono en {ciudad === "Mi ubicación" ? "su ubicación" : ciudad}</p>
             {alerta ? (
               <>
                 <p className="mt-2 font-semibold text-magma">{alerta.fase === "preliminar" ? "Alerta preliminar · 1 estación" : `Alerta sísmica · ${alerta.nEstaciones} estaciones${alerta.magnitud ? ` · M ${fmt(alerta.magnitud)}` : ""}`}</p>
                 <div className="mt-3 flex items-end gap-6">
-                  <div>
-                    <span className="dato text-[56px] leading-none">{mostrado === null ? "–" : Math.max(0, Math.ceil(mostrado))}</span>
-                    <span className="label ml-2">s mostrados</span>
-                  </div>
-                  <div className="pb-1">
-                    <span className="dato text-[28px] text-onda">{real > 0 ? fmt(real) : "0"}</span>
-                    <span className="label ml-2">s reales</span>
-                  </div>
+                  <div><span className="dato text-[52px] leading-none">{mostrado === null ? "–" : Math.max(0, Math.ceil(mostrado))}</span><span className="label ml-2">s mostrados</span></div>
+                  <div className="pb-1"><span className="dato text-[26px] text-onda">{real > 0 ? fmt(real) : "0"}</span><span className="label ml-2">s reales</span></div>
                 </div>
-                <p className="muted mt-3 text-[14px]">La cuenta mostrada es prudente: siempre igual o menor que el tiempo real hasta la onda S.</p>
+                <p className="muted mt-3 text-[13.5px]">La cuenta mostrada es prudente: siempre igual o menor que el tiempo real hasta la onda S.</p>
               </>
             ) : (
-              <p className="muted mt-3 text-[15px]">{t < 0 ? "Todo en calma. Las estaciones transmiten ruido de fondo." : "El sismo empezó, pero ninguna estación lo ha sentido todavía: la onda P viaja hacia arriba."}</p>
+              <p className="muted mt-3 text-[14.5px]">{t < 0 ? "Todo en calma. Las estaciones transmiten ruido de fondo." : "El sismo empezó, pero ninguna estación lo ha sentido todavía: la onda P viaja hacia arriba."}</p>
             )}
             <div className="mt-4 flex flex-wrap gap-1.5">
               {([...(ubicacion ? ["Mi ubicación"] : []), ...CIUDADES] as Lugar[]).map((c) => (
                 <button key={c} type="button" onClick={() => cambiarPrefs({ ciudad: c })} aria-pressed={c === ciudad}
-                  className={`rounded-full border px-3 py-1.5 text-[13px] transition ${c === ciudad ? "border-magma text-hueso" : "border-hueso/15 text-hueso/60 hover:text-hueso"}`}>
-                  {c}
-                </button>
+                  className={`rounded-md border px-3 py-1.5 text-[13px] transition ${c === ciudad ? "border-magma text-hueso" : "border-borde text-hueso/60 hover:text-hueso"}`}>{c}</button>
               ))}
             </div>
           </div>
 
-          <div className="card">
+          <div className="panel p-4">
+            <div className="flex items-center justify-between"><p className="label">Más intensas ahora</p><span className="font-mono text-[12px] text-hueso/40">registro real</span></div>
+            <ul className="mt-3 space-y-1.5">
+              {Object.entries(mmiAhora).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, m]) => (
+                <li key={id} className="flex items-center gap-3 text-[14px]">
+                  <span className="flex h-7 w-9 items-center justify-center rounded-md font-mono text-[13px] font-bold text-noche" style={{ background: colorIntensidad(m) }}>{grado(m).romano}</span>
+                  <span className="flex-1 font-mono">{id}</span>
+                  <span className="font-mono text-[12.5px] text-hueso/50">pico {fmt(INT.picos[id]?.pga ?? 0, 0)} cm/s²</span>
+                </li>
+              ))}
+              {!Object.keys(mmiAhora).length && <li className="text-[14px] text-hueso/50">Sin movimiento perceptible.</li>}
+            </ul>
+          </div>
+
+          <div className="panel p-4">
             <p className="label">Segundo a segundo</p>
-            <ol className="mt-3 space-y-1">
+            <ol className="mt-2 space-y-0.5">
               {HITOS.map((h) => {
                 const pasado = h.t <= t, actual = h === hitoActual;
                 return (
                   <li key={h.txt}>
                     <button type="button" onClick={() => { setJugando(false); setT(Math.max(T_MIN, h.t)); }}
-                      className={`flex w-full items-start gap-3 rounded-md px-2 py-2 text-left text-[14px] transition hover:bg-hueso/5 ${actual ? "bg-hueso/5" : ""}`}>
-                      <span className={`dato w-14 shrink-0 text-right ${pasado ? (h.tipo === "s" ? "text-magma" : h.tipo === "p" ? "text-onda" : "text-hueso") : "text-hueso/35"}`}>
-                        {fmt(h.t)} s
-                      </span>
-                      <span className={pasado ? "text-hueso" : "text-hueso/45"}>{h.txt}</span>
+                      className={`flex w-full items-start gap-3 rounded-lg px-2 py-1.5 text-left text-[13.5px] transition hover:bg-hueso/5 ${actual ? "bg-hueso/5" : ""}`}>
+                      <span className={`dato w-14 shrink-0 text-right ${pasado ? (h.tipo === "s" ? "text-magma" : h.tipo === "p" ? "text-onda" : "text-hueso") : "text-hueso/30"}`}>{fmt(h.t)} s</span>
+                      <span className={pasado ? "text-hueso" : "text-hueso/40"}>{h.txt}</span>
                     </button>
                   </li>
                 );
@@ -208,45 +215,27 @@ export default function DiezAgosto() {
         </div>
       </section>
 
-      <Sismogramas t={t} />
+      <Sismogramas t={t} elegida={sisElegida} onElegir={setSisElegida} />
       <Comparacion />
     </>
   );
 }
 
-function Sismogramas({ t }: { t: number }) {
-  const W = 1000, H = 64;
+function Sismogramas({ t, elegida, onElegir }: { t: number; elegida: string; onElegir: (id: string) => void }) {
   return (
-    <section className="container-x pt-16">
-      <Encabezado eyebrow="La señal que vio el detector" titulo="Sismogramas de las estaciones más cercanas">
-        Velocidad del suelo, normalizada por estación. La línea vertical marca el instante de la reconstrucción y el triángulo,
-        el momento en que el detector reconoció la onda P (STA/LTA).
+    <section id="sismogramas" className="container-x scroll-mt-20 pt-16">
+      <Encabezado eyebrow="La señal que vio el detector" titulo="Sismogramas de las estaciones">
+        El registro completo de la componente vertical, de dos minutos antes a tres después del origen. Arrastre sobre la
+        traza para acercar; la línea amarilla es el instante de la reconstrucción. Elija cualquier estación aquí o tocándola en el mapa.
       </Encabezado>
-      <div className="card mt-8 space-y-4">
-        {sismogramas.map((s) => {
-          const x = (tt: number) => ((tt - s.t0) / (s.min.length * s.dt)) * W;
-          let d = "";
-          s.max.forEach((v, i) => { d += `${i ? "L" : "M"}${(i / s.max.length * W).toFixed(1)} ${(H / 2 - v * H * 0.46).toFixed(1)}`; });
-          for (let i = s.min.length - 1; i >= 0; i--) d += `L${(i / s.min.length * W).toFixed(1)} ${(H / 2 - s.min[i] * H * 0.46).toFixed(1)}`;
-          return (
-            <div key={s.est} className="grid items-center gap-3 sm:grid-cols-[150px_1fr]">
-              <div>
-                <p className="font-mono text-[14px] font-semibold">{s.est}</p>
-                <p className="text-[13px] text-hueso/55">{fmt(s.dist_km, 0)} km del epicentro · máx {fmt(s.max_cm_s, 2)} cm/s</p>
-              </div>
-              <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-16 w-full" role="img" aria-label={`Sismograma de ${s.est}`}>
-                <line x1={x(0)} x2={x(0)} y1={0} y2={H} stroke="#F2EEE6" strokeOpacity=".2" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
-                <path d={d + "Z"} fill="#F2EEE6" fillOpacity=".75" />
-                {s.pick !== null && <path d={`M${x(s.pick)} ${H - 2} l-7 -10 h14 Z`} fill="#2EC4B6" />}
-                <rect x={x(t)} width={Math.max(0, W - x(t))} height={H} fill="#07090D" fillOpacity=".55" />
-                <line x1={x(t)} x2={x(t)} y1={0} y2={H} stroke="#FF5533" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-              </svg>
-            </div>
-          );
-        })}
-        <div className="flex justify-between pl-0 font-mono text-[13px] text-hueso/45 sm:pl-[162px]">
-          <span>−20 s</span><span>origen</span><span>+20 s</span><span>+45 s</span><span>+70 s</span>
-        </div>
+      <div className="mt-6 flex flex-wrap gap-2">
+        {CERCANAS.map((id) => (
+          <button key={id} type="button" onClick={() => onElegir(id)} aria-pressed={elegida === id}
+            className={`rounded-md border px-3 py-1.5 font-mono text-[13px] ${elegida === id ? "border-magma text-hueso" : "border-borde text-hueso/60 hover:text-hueso"}`}>{id}</button>
+        ))}
+      </div>
+      <div className="mt-4 overflow-hidden rounded-md border border-borde">
+        <Sismograma id={elegida} t={t} crecer={false} />
       </div>
     </section>
   );

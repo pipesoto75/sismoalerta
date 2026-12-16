@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Aparecer } from "../components/ui";
 
-const ACTUALIZADA = "16 de diciembre de 2026";
+const ACTUALIZADA = "16 de diciembre de 2026 (versión 2)";
 
 function Bloque({ n, titulo, children }: { n: string; titulo: string; children: ReactNode }) {
   return (
@@ -38,35 +38,51 @@ export default function Privacidad() {
           <p>El tratamiento sigue la Ley 1581 de 2012 de protección de datos personales de Colombia.</p>
         </Bloque>
 
-        <Bloque n="02" titulo="Lo que se queda en su teléfono">
+        <Bloque n="02" titulo="Su ubicación, paso a paso">
           <p>
-            Sus preferencias (ciudad, sonido, vibración, voz), la lista de su mochila de emergencia y, si la activa, su
-            ubicación redondeada a unos 100 metros. Todo se guarda en el almacenamiento local de su navegador y nunca sale
+            Al abrir la página, su navegador le pregunta si permite la ubicación. SismoAlerta no le hace ninguna otra pregunta:
+            <strong> si la permite</strong>, la usa para dos cosas y nada más:
+          </p>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li><strong>Calcular su cuenta regresiva</strong> para el punto donde está, en su propio teléfono. Para esto se guarda en el teléfono redondeada a unos 100 metros.</li>
+            <li><strong>Mostrar un punto aproximado en el panel del presentador</strong> durante la charla, redondeado a unos 1.000 metros, para ver en vivo hasta dónde llega la alerta. Sin nombre ni número; se borra en 3 horas.</li>
+          </ul>
+          <p>
+            Si no la permite, todo funciona igual con una ciudad. Puede quitar el permiso cuando quiera desde la configuración del
+            navegador, borrar la ubicación en Ajustes o desactivar solo «Aparecer en el mapa del presentador».
+          </p>
+        </Bloque>
+
+        <Bloque n="03" titulo="Lo que se queda en su teléfono">
+          <p>
+            Sus preferencias (ciudad, sonido, vibración, voz), la lista de su mochila de emergencia y, si el navegador la
+            permite, su ubicación redondeada a unos 100 metros. Todo se guarda en el almacenamiento local de su navegador y nunca sale
             de ahí por sí solo. Puede borrarlo en Ajustes o limpiando los datos del sitio.
           </p>
         </Bloque>
 
-        <Bloque n="03" titulo="Lo que llega al servidor">
+        <Bloque n="04" titulo="Lo que llega al servidor">
           <p>Para entregar las alertas, su navegador mantiene una conexión abierta con el servidor en AWS. Mientras está conectada, envía un reporte corto con:</p>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>un identificador de conexión que crea AWS y que cambia cada vez que abre la página;</li>
             <li>el tipo de dispositivo (celular, tableta o computador) y el nombre del navegador, sin versión ni modelo;</li>
             <li>la ciudad elegida para la cuenta regresiva y si el sonido está activo;</li>
             <li>la última alerta recibida, cuánto tardó en llegar y cuántos segundos mostró;</li>
-            <li><strong>solo si usted activa «Aparecer en el mapa del presentador»</strong>: su ubicación redondeada a unos 1.000 metros.</li>
+            <li><strong>si su navegador permite la ubicación</strong> (y usted no desactiva «Aparecer en el mapa del presentador» en Ajustes): su ubicación redondeada a unos 1.000 metros.</li>
           </ul>
           <p>No se envía su dirección IP como dato del reporte, ni su nombre, ni nada que permita identificarlo directamente.</p>
         </Bloque>
 
-        <Bloque n="04" titulo="Para qué se usa">
+        <Bloque n="05" titulo="Para qué se usa">
           <p>
-            Solo para dos cosas: <strong>entregarle las alertas</strong> y <strong>mostrar en vivo, durante la charla «30
-            segundos»</strong>, cuántos teléfonos recibieron la alerta, en cuánto tiempo y en qué zonas. El panel solo lo ve
+            Solo para dos cosas: <strong>entregarle las alertas</strong> (reales, de prueba o simulacros del presentador) y
+            <strong> mostrar en vivo, durante la charla «30 segundos»</strong>, cuántos teléfonos recibieron la alerta, en
+            cuánto tiempo y en qué zonas. El panel solo lo ve
             el presentador, protegido con una clave. No se vende, no se comparte y no se usa para publicidad.
           </p>
         </Bloque>
 
-        <Bloque n="05" titulo="Cuánto tiempo se guarda">
+        <Bloque n="06" titulo="Cuánto tiempo se guarda">
           <p>
             Cada registro de conexión <strong>se borra automáticamente 3 horas después</strong> de que abrió la página, y antes
             si cierra la pestaña. Los registros técnicos del servidor (sin ubicación) se conservan como máximo 7 días para
@@ -74,14 +90,14 @@ export default function Privacidad() {
           </p>
         </Bloque>
 
-        <Bloque n="06" titulo="Dónde están los datos">
+        <Bloque n="07" titulo="Dónde están los datos">
           <p>
             En Amazon Web Services, región us-east-2 (Ohio, Estados Unidos), cifrados en reposo y en tránsito (HTTPS y WSS).
             Al usar la página acepta esta transferencia internacional, necesaria para que el sistema funcione.
           </p>
         </Bloque>
 
-        <Bloque n="07" titulo="Sus derechos">
+        <Bloque n="08" titulo="Sus derechos">
           <p>
             Puede conocer, actualizar, rectificar y suprimir sus datos, y revocar la autorización. En la práctica: desactive
             «Aparecer en el mapa» o borre su ubicación en Ajustes y el dato deja de enviarse; cierre la página y su registro
@@ -89,7 +105,7 @@ export default function Privacidad() {
           </p>
         </Bloque>
 
-        <Bloque n="08" titulo="Un recordatorio importante">
+        <Bloque n="09" titulo="Un recordatorio importante">
           <p>
             SismoAlerta <strong>no es un sistema oficial</strong> y puede fallar: depende de su conexión a internet, de que la
             página esté abierta y de la red de estaciones. La información oficial sobre sismos es la del Servicio Geológico

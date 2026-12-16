@@ -24,10 +24,13 @@ python3 -c "import shutil; shutil.make_archive('web', 'zip', 'dist')"
 cd ..
 
 APP_ID="$(python3 -c "import json;print(json.load(open('salidas-web.json'))['appId'])" 2>/dev/null || true)"
+# las rutas de React (/10-de-agosto, /charla...) se sirven con index.html; los archivos (sirena .mp3, sismogramas .bin) no
+REGLAS='[{"source":"</^[^.]+$|\\.(?!(css|gif|ico|jpg|jpeg|js|png|txt|svg|woff|woff2|ttf|map|json|webmanifest|webp|mp3|bin)$)([^.]+$)/>","target":"/index.html","status":"200"}]'
+if [ -n "$APP_ID" ]; then
+  aws amplify update-app --region "$REGION" --app-id "$APP_ID" --custom-rules "$REGLAS" > /dev/null
+fi
 if [ -z "$APP_ID" ]; then
   echo "== Creando la app en Amplify"
-  # las rutas de React (/10-de-agosto, /charla...) se sirven con index.html
-  REGLAS='[{"source":"</^[^.]+$|\\.(?!(css|gif|ico|jpg|jpeg|js|png|txt|svg|woff|woff2|ttf|map|json|webmanifest|webp)$)([^.]+$)/>","target":"/index.html","status":"200"}]'
   APP_ID="$(aws amplify create-app --region "$REGION" --name sismoalerta --platform WEB \
     --custom-rules "$REGLAS" --query app.appId --output text)"
   aws amplify create-branch --region "$REGION" --app-id "$APP_ID" --branch-name main --stage PRODUCTION > /dev/null

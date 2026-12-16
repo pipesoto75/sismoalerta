@@ -117,7 +117,7 @@ export default function ComoFunciona() {
             ["Cancelación automática", "Si la red no confirma una preliminar en 8 s, o las vecinas callan, la alerta se retira y se avisa."],
           ].map(([t, d], i) => (
             <Aparecer key={t} retraso={i * 0.04}>
-              <li className="flex h-full gap-4 rounded-xl border border-hueso/10 p-5">
+              <li className="flex h-full gap-4 rounded-md border border-hueso/10 p-5">
                 <Icon nombre="escudo" className="mt-0.5 h-6 w-6 shrink-0 text-onda" />
                 <span><span className="block font-semibold">{t}</span><span className="muted mt-1 block text-[15px]">{d}</span></span>
               </li>
@@ -140,7 +140,7 @@ export default function ComoFunciona() {
             ["Una cuenta demasiado optimista", "Con 8 estaciones prometió 13,2 s cuando quedaban 9,6. Ahora usa la región de confianza de la localización: nunca promete de más."],
           ].map(([t, d], i) => (
             <Aparecer key={t} retraso={i * 0.04}>
-              <li className="grid gap-2 rounded-xl border border-hueso/10 p-5 sm:grid-cols-[48px_1fr]">
+              <li className="grid gap-2 rounded-md border border-hueso/10 p-5 sm:grid-cols-[48px_1fr]">
                 <span className="dato text-[22px] text-magma">0{i + 1}</span>
                 <span><span className="block text-[18px] font-semibold">{t}</span><span className="muted mt-1 block text-[15px]">{d}</span></span>
               </li>

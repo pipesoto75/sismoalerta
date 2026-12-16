@@ -2,7 +2,52 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Visor de sismogramas (16 de diciembre, tarde)
+
+- Toque cualquier estación en el mapa («Ver sismograma») o en la lista del monitor: se abre su registro real del 10 de agosto, componente vertical, de −120 a +180 s, dibujado con **uPlot** (zoom arrastrando, doble clic para ver todo).
+- Marcas de la onda P detectada, P y S teóricas (IASP91) y el instante actual; filtros sin filtro / > 1 Hz / 1–10 Hz; **espectrograma** alineado (STFT, 0–20 Hz).
+- Durante la repetición del 10 de agosto la traza crece en tiempo real y la vista la sigue, como en GlobalQuake.
+- La página del 10 de agosto usa el mismo visor en lugar de las envolventes anteriores.
+- Datos: `scripts/sismogramas_app.py` → `app/public/sismogramas/` (137 binarios Int16 de ~30 KB y un índice); se descargan solo al abrir cada estación.
+- `publicar_web.sh` actualiza las reglas de Amplify para servir `.mp3` y `.bin` (antes la sirena MP3 se habría reescrito a index.html).
+
+## Repetición del 10 de agosto en vivo (16 de diciembre, tarde)
+
+- Panel de admin: botón **«Repetir el 10 de agosto en todos»** (empezar 20–120 s antes). Todos los teléfonos y el monitor saltan a la mañana del 10 de agosto: el reloj marca la hora de entonces y las 137 estaciones muestran lo que registraron de verdad (intensidad y PGA cada 0,5 s, desde 65 s antes del sismo).
+- La alerta sale cuando la emitió el detector con esos datos (preliminar a los 16 s), con sonido, cuenta regresiva y panel de PGA.
+- Nuevo `app/src/data/repeticion.json` (lo genera `scripts/datos_app.py`), que se carga solo cuando hace falta. En el monitor, «Repetir el 10 de agosto aquí» lo hace solo en ese dispositivo.
+- `POST /admin/simulacro` acepta `{"repeticion": "10ago", "antes": s}`; prueba nueva en `tests/test_lambdas.py`.
+
+## Rediseño visual y monitor tipo JQuake (16 de diciembre, mediodía)
+
+- Estilo nuevo, plano y sobrio: IBM Plex Sans/Mono, paleta grafito, sin degradados ni vidrio. Logo: pin rojo sólido con sismograma.
+- Estaciones dibujadas como triángulos, coloreados por intensidad (Mercalli). Panel de **Convenciones** con todos los símbolos y la escala I–X.
+- Epicentro marcado con una **X** (roja: estimado; blanca punteada: referencia USGS). El monitor se acerca solo al epicentro cuando empieza un sismo.
+- Rótulos de **PGA** (gal) junto a las estaciones más fuertes, sin solaparse; ficha de estación al tocarla (intensidad, PGA en gal y % g, distancia).
+- Panel **Aceleración del suelo**: PGA máximo (y estación), PGA promedio de la red, estaciones sobre 10 gal y gráfica logarítmica de los últimos 2 minutos.
+- Mapa con retícula y coordenadas, barra de escala, norte y lectura de coordenadas del cursor.
+- Pictogramas de Agáchese / Cúbrase / Sujétese redibujados como figuras humanas (estilo ISO 7010).
+
 ## [Sin publicar]
+
+### Rediseño de la app (16 de diciembre, tarde)
+- **Interfaz nueva tipo monitor sísmico** (estilo GlobalQuake / JQuake): mapa de Colombia a pantalla completa, con zoom
+  y arrastre, donde cada estación brilla según la intensidad que registra (escala de Mercalli I–X, Worden et al. 2012).
+  Panel lateral con estado de la red, su lugar y su cuenta regresiva, y las estaciones más intensas.
+- **Logo nuevo**: un pin de ubicación con un sismograma (calma, onda P, onda S, coda) dentro.
+- **Sirena de la alerta sísmica de México** (MP3) al llegar una alerta, con botón para silenciarla; la sintetizada queda
+  como respaldo.
+- **Ubicación sin preguntas propias**: se pide al abrir la página y el navegador muestra su permiso. Un aviso explica
+  para qué se usa y la política de privacidad lo detalla.
+- **Simulador de sismos** (`/simulador`): toque el mapa para el epicentro, elija magnitud y profundidad (o un sismo
+  histórico); muestra intensidad y PGA esperados en cada estación y ciudad (Youngs et al. 1997), tiempos de las ondas,
+  la alerta que enviaría el sistema y el aviso en cada lugar, y lo reproduce en el mapa o como alerta en el teléfono.
+- **Simulacros desde el panel** (`/admin` → «Simular un sismo»): el presentador envía un sismo simulado a todos los
+  teléfonos; cada uno lo reproduce sincronizado con el reloj del servidor (estaciones, ondas, alerta y sirena).
+- **10 de agosto** con las intensidades reales que registró cada estación cada medio segundo.
+- Detector: calcula PGA y PGV por estación y difunde la intensidad (`tipo: "estaciones"`) cada segundo durante un
+  sismo y cada 5 s en calma. Lambda `admin`: ruta `POST /admin/simulacro` con validación de cada campo.
+- Docker: `app/` y `scripts/` fuera del contexto de la imagen (subía 163 MB).
 
 ### Agregado
 - **App web** (`app/`): React + Tailwind con identidad propia (logo, paleta de 5 colores). Alerta en vivo a pantalla

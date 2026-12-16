@@ -1,7 +1,8 @@
 import { Link, Route, Routes } from "react-router-dom";
 import { SismoAlertaProvider } from "./hooks/SismoAlerta";
 import { Layout } from "./components/Layout";
-import Inicio from "./pages/Inicio";
+import Monitor from "./pages/Monitor";
+import SimuladorPagina from "./pages/SimuladorPagina";
 import DiezAgosto from "./pages/DiezAgosto";
 import ComoFunciona from "./pages/ComoFunciona";
 import QueHacer from "./pages/QueHacer";
@@ -25,7 +26,8 @@ export default function App() {
     <SismoAlertaProvider>
       <Layout>
         <Routes>
-          <Route path="/" element={<Inicio />} />
+          <Route path="/" element={<Monitor />} />
+          <Route path="/simulador" element={<SimuladorPagina />} />
           <Route path="/10-de-agosto" element={<DiezAgosto />} />
           <Route path="/como-funciona" element={<ComoFunciona />} />
           <Route path="/que-hacer" element={<QueHacer />} />

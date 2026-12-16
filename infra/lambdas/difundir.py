@@ -8,7 +8,9 @@ api = boto3.client("apigatewaymanagementapi", endpoint_url=os.environ["ENDPOINT"
 
 
 def handler(event, context):
-    msg = json.dumps({"tipo": "sismo", "ruta": "respaldo", **event["detail"]}).encode()
+    # un sismo detectado (o de prueba) se difunde como "sismo"; un simulacro del panel, como "simulacro"
+    tipo = "simulacro" if event.get("detail-type") == "Simulacro" else "sismo"
+    msg = json.dumps({"tipo": tipo, "ruta": "respaldo", **event["detail"]}).encode()
     ids, kw = [], {"ProjectionExpression": "id"}
     while True:
         r = tabla.scan(**kw); ids += [i["id"] for i in r["Items"]]

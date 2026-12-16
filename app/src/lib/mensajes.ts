@@ -1,6 +1,6 @@
-import { CIUDADES, type Ciudad, type Mensaje, type MensajeSismo } from "./tipos";
+import { CIUDADES, type Ciudad, type Mensaje, type MensajeSimulacro, type MensajeSismo } from "./tipos";
 
-const MAX_BYTES = 16_000;
+const MAX_BYTES = 64_000;
 
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const numONull = (x: unknown) => (num(x) ? x : null);
@@ -55,6 +55,34 @@ export function leerMensaje(texto: string): Mensaje | null {
       prueba: o.prueba === true || o.id.startsWith("prueba"),
     };
     return m;
+  }
+  if (o.tipo === "estaciones") {
+    if (!num(o.t) || !o.e || typeof o.e !== "object") return null;
+    const e: Record<string, { mmi: number; pga: number }> = {};
+    let n = 0;
+    for (const [k, v] of Object.entries(o.e as Record<string, unknown>)) {
+      if (++n > 400 || k.length > 16 || !Array.isArray(v) || !num(v[0])) continue;
+      e[k] = { mmi: Math.max(1, Math.min(10, (v[0] as number) / 10)), pga: num(v[1]) ? Math.max(0, v[1] as number) : 0 };
+    }
+    return { tipo: "estaciones", t: o.t, e };
+  }
+
+  if (o.tipo === "simulacro") {
+    if (typeof o.id !== "string" || o.id.length > 80 || !num(o.origen) || !num(o.lat) || !num(o.lon) || !num(o.prof) || !num(o.mag)) return null;
+    const repeticion = o.repeticion === "10ago" ? "10ago" as const : undefined;
+    if (o.repeticion !== undefined && !repeticion) return null;
+    if (!Array.isArray(o.versiones) || (!o.versiones.length && !repeticion) || o.versiones.length > 60) return null;
+    const versiones: MensajeSimulacro["versiones"] = [];
+    for (const v of o.versiones as Record<string, unknown>[]) {
+      if (!v || !num(v.v) || !num(v.t) || !num(v.lat) || !num(v.lon) || !num(v.n)) return null;
+      const cuenta: Partial<Record<Ciudad, number>> = {};
+      const c = (v.cuenta ?? {}) as Record<string, unknown>;
+      for (const ci of CIUDADES) if (num(c[ci])) cuenta[ci] = c[ci] as number;
+      versiones.push({ v: Math.round(v.v), t: v.t, preliminar: v.preliminar === true, lat: v.lat, lon: v.lon,
+        prof: numONull(v.prof), mag: numONull(v.mag), n: Math.round(v.n), cuenta });
+    }
+    return { tipo: "simulacro", id: o.id, origen: o.origen, nombre: typeof o.nombre === "string" ? o.nombre.slice(0, 60) : "Simulacro",
+      lat: o.lat, lon: o.lon, prof: o.prof, mag: o.mag, versiones, ...(repeticion ? { repeticion } : {}) };
   }
   return null;
 }
