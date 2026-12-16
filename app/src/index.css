@@ -1,0 +1,76 @@
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/space-grotesk/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { scroll-padding-top: 88px; color-scheme: dark; -webkit-tap-highlight-color: transparent; }
+  body { @apply min-h-screen bg-noche font-sans text-[16px] leading-relaxed text-hueso antialiased; }
+  ::selection { @apply bg-magma text-noche; }
+  :focus-visible { @apply outline outline-2 outline-offset-2 outline-magma; }
+  h1, h2, h3, h4 { @apply font-display font-semibold tracking-tight; }
+  .num { font-variant-numeric: tabular-nums; }
+}
+
+@layer components {
+  .container-x { @apply mx-auto w-full max-w-6xl px-5; }
+  .eyebrow { @apply font-mono text-[13px] font-medium uppercase tracking-[0.18em] text-magma; }
+  .eyebrow-onda { @apply font-mono text-[13px] font-medium uppercase tracking-[0.18em] text-onda; }
+  .h-hero { @apply font-display text-[clamp(2.5rem,7vw,5.25rem)] font-semibold leading-[0.98] tracking-[-0.03em]; }
+  .h-section { @apply font-display text-[clamp(2rem,4.6vw,3.25rem)] font-semibold leading-[1.05] tracking-tight; }
+  .muted { @apply text-hueso/65; }
+  .btn {
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md bg-magma px-5 py-3 text-[15px] font-semibold text-noche
+      transition duration-200 hover:bg-hueso active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-o {
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md border border-hueso/25 px-5 py-3 text-[15px] font-semibold
+      text-hueso transition duration-200 hover:border-magma hover:text-hueso active:scale-[.98];
+  }
+  .btn-onda {
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md border border-onda/50 px-5 py-3 text-[15px] font-semibold
+      text-onda transition duration-200 hover:bg-onda hover:text-noche active:scale-[.98];
+  }
+  .card { @apply relative rounded-xl border border-hueso/10 bg-basalto/50 p-5 backdrop-blur-sm; }
+  .card-hover { @apply transition duration-300 hover:border-hueso/25; }
+  .tag { @apply inline-flex items-center gap-1.5 rounded-full border border-hueso/15 px-3 py-1 font-mono text-[13px] text-hueso/80; }
+  .tag-magma { @apply inline-flex items-center gap-1.5 rounded-full border border-magma/50 bg-magma/10 px-3 py-1 font-mono text-[13px] text-magma; }
+  .tag-onda { @apply inline-flex items-center gap-1.5 rounded-full border border-onda/40 bg-onda/10 px-3 py-1 font-mono text-[13px] text-onda; }
+  .label { @apply font-mono text-[13px] uppercase tracking-[0.14em] text-hueso/55; }
+  .rule { @apply h-px w-full bg-gradient-to-r from-transparent via-hueso/15 to-transparent; }
+  .dato { @apply font-mono font-semibold tabular-nums tracking-tight; }
+}
+
+/* Rejilla de fondo con máscara: da textura sin ruido visual */
+.fondo-rejilla {
+  background-image:
+    linear-gradient(to right, rgb(242 238 230 / 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(242 238 230 / 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 75%);
+}
+
+/* Resplandor que sigue al cursor sobre las tarjetas (variables --x y --y desde JS) */
+.resplandor::before {
+  content: "";
+  position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s;
+  background: radial-gradient(380px circle at var(--x, 50%) var(--y, 50%), rgb(255 85 51 / 0.09), transparent 45%);
+}
+.resplandor:hover::before { opacity: 1; }
+
+/* Trazo de sismógrafo animado en el logo y el héroe */
+@keyframes trazo { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.trazo { stroke-dasharray: 1; stroke-dashoffset: 1; animation: trazo 2.2s cubic-bezier(.6,.1,.2,1) forwards; }
+
+/* Franjas diagonales para la alerta preliminar (estado sin color nuevo) */
+.franjas {
+  background-image: repeating-linear-gradient(-45deg, rgb(255 85 51 / 0.16) 0 14px, transparent 14px 28px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  .trazo { stroke-dashoffset: 0; }
+}

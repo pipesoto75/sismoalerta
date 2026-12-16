@@ -12,3 +12,7 @@ node_modules/
 salidas-aws.json
 datos/estaciones.csv
 infra/cdk.out/
+app/dist/
+app/web.zip
+salidas-web.json
+.clave-admin

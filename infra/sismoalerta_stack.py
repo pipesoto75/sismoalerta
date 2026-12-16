@@ -93,6 +93,24 @@ class SismoAlertaStack(Stack):
                                                       detail_type=["SismoDetectado"]),
                     targets=[targets.LambdaFunction(difundir, retry_attempts=0)])
 
+        # ---------- reportes de los teléfonos y panel de la charla
+        reportar = fn("Reportar", "reportar", env)
+        conexiones.grant_read_write_data(reportar)
+        ws.add_route("reporte", integration=integ.WebSocketLambdaIntegration("IntReportar", reportar))
+
+        clave = self.node.try_get_context("claveAdmin") or os.environ.get("SISMOALERTA_CLAVE_ADMIN", "")
+        admin = fn("Admin", "admin", dict(env, BUS=bus.event_bus_name, CLAVE_ADMIN=clave))
+        conexiones.grant_read_data(admin)
+        bus.grant_put_events_to(admin)
+        api = apigw.HttpApi(self, "ApiAdmin", api_name="sismoalerta-admin",
+                            cors_preflight=apigw.CorsPreflightOptions(
+                                allow_origins=["*"], allow_methods=[apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST],
+                                allow_headers=["x-clave-admin", "content-type"], max_age=Duration.hours(1)))
+        int_admin = integ.HttpLambdaIntegration("IntAdmin", admin)
+        api.add_routes(path="/admin/estado", methods=[apigw.HttpMethod.GET], integration=int_admin)
+        api.add_routes(path="/admin/prueba", methods=[apigw.HttpMethod.POST], integration=int_admin)
+
+        CfnOutput(self, "UrlApi", value=api.api_endpoint)
         CfnOutput(self, "UrlWebSocket", value=etapa.url)
         CfnOutput(self, "NombreStream", value=stream.stream_name)
         CfnOutput(self, "NombreBus", value=bus.event_bus_name)

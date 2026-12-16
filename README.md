@@ -82,6 +82,12 @@ python scripts/descargar_10ago.py                      # descarga los registros 
 python scripts/demo_local.py --datos datos/10ago       # réplica con los datos reales
 ```
 
+## App web
+
+`app/` es la página que el público abre en el teléfono: alerta a pantalla completa con cuenta regresiva, sirena,
+vibración y voz, la reconstrucción animada del 10 de agosto y el protocolo de qué hacer. Se publica con
+`bash scripts/publicar_web.sh` (ver [app/README.md](app/README.md)).
+
 ## Estructura
 
 ```
@@ -100,10 +106,14 @@ sismoalerta/
 │   └── config.py             # parámetros del detector y del asociador
 ├── scripts/
 │   ├── descargar_10ago.py    # registros reales: SGC, EarthScope y Raspberry Shake
-│   └── demo_local.py         # demo sin AWS
+│   ├── demo_local.py         # demo sin AWS
+│   ├── perfil_nube.py        # el 10 de agosto al ritmo de la nube: ciclos, alertas y cuenta regresiva
+│   ├── datos_app.py          # datos de la app web a partir de los registros reales
+│   └── publicar_web.sh       # publica la app en AWS Amplify Hosting
+├── app/                      # app web (React + Tailwind): alerta en vivo, 10 de agosto, protocolo, modo charla
 ├── tests/                    # pruebas unitarias, de red densa y con AWS simulado (moto)
 ├── docs/                     # documentación técnica
-└── Dockerfile                # imagen ARM para los servicios de Fargate
+└── Dockerfile                # imagen x86_64 para el servicio de Fargate
 ```
 
 ## Documentación

@@ -1,0 +1,15 @@
+{
+  "name": "SismoAlerta",
+  "short_name": "SismoAlerta",
+  "description": "Prototipo académico de alerta sísmica temprana para el Eje Cafetero.",
+  "lang": "es-CO",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07090D",
+  "theme_color": "#07090D",
+  "icons": [
+    { "src": "/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icono.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

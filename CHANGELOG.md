@@ -4,7 +4,26 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Agregado
+- **App web** (`app/`): React + Tailwind con identidad propia (logo, paleta de 5 colores). Alerta en vivo a pantalla
+  completa con cuenta regresiva que nunca sube, sirena, vibración y voz; mapa de las 137 estaciones con frentes de onda;
+  reconstrucción animada del 10 de agosto con sismogramas reales; arquitectura, protocolo de qué hacer, ajustes y modo
+  charla con QR. 15 pruebas de la lógica (Vitest).
+- **Ubicación del usuario**: con permiso, la cuenta regresiva se calcula para su punto exacto, con la corrección
+  más prudente de las dos ciudades más cercanas, 2 % del viaje de la S y 1 s por cada 100 km. Probado con 6 puntos
+  (Pereira, Santa Rosa, Cartago, Ibagué, Pasto, Barranquilla) y todas las versiones: nunca promete de más.
+- **Panel de la charla** (`/admin`): teléfonos conectados, sonido, lugar, alerta recibida, retraso, cuenta y mapa de
+  quienes compartieron su punto aproximado (±1 km, opcional). Botón de alerta de prueba a todos. Protegido con clave.
+- Backend: ruta WebSocket `reporte` (Lambda `reportar`, valida y recorta cada campo) y HTTP API `/admin/estado` y
+  `/admin/prueba` (Lambda `admin`, clave en cabecera, comparación en tiempo constante). Los reportes cada 60 s
+  mantienen viva la conexión (API Gateway la corta a los 10 min de inactividad).
+- Política de privacidad (`/privacidad`), pictogramas propios de agáchese, cúbrase y sujétese, héroe con el
+  sismograma real de CM.PAL y hoja de activación paso a paso.
+- `scripts/datos_app.py` (datos de la app desde los datos reales) y `scripts/publicar_web.sh` (Amplify Hosting).
+- CI: compila y prueba la app.
+
 ### Corregido
+- App: pantalla en negro en modo desarrollo (un efecto devolvía la promesa de `window.scrollTo`).
 - Réplica en la nube: ya no manda de golpe la señal anterior a la ventana de espera (causaba latencias de 50 s y un falso evento).
 - Réplica: los PutRecords se envían en paralelo (16 hilos) y se reintentan los registros rechazados. Antes cada
   llamada esperaba la respuesta y, con una red lenta, la réplica se atrasaba ~1 s por segundo de señal.
