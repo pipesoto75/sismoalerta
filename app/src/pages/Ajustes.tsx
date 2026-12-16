@@ -19,10 +19,13 @@ export default function Ajustes() {
       <div className="mt-10 space-y-10">
         <div>
           <h2 className="text-[22px]">1. Active las alertas</h2>
-          <p className="muted mt-1 text-[15px]">El navegador solo deja sonar una página después de un toque. Mantenga esta página abierta; con la pantalla apagada algunos teléfonos pausan la conexión.</p>
+          <p className="muted mt-1 text-[15px]">Se activan una vez y quedan guardadas en este teléfono. Al volver a abrir la página, el primer toque en cualquier parte rearma el sonido (el navegador no deja sonar una página antes de que usted la toque). Mantenga la página abierta: con la pantalla apagada algunos teléfonos pausan la conexión.</p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             {s.alertasActivas ? (
-              <span className="tag-onda"><Icon nombre="check" className="h-4 w-4" />Sonido activo</span>
+              <>
+                <span className="tag-onda"><Icon nombre="check" className="h-4 w-4" />Alertas activas (se recuerdan al volver)</span>
+                <button type="button" className="text-[13.5px] text-hueso/55 underline underline-offset-4 hover:text-hueso" onClick={s.desactivarAlertas}>Desactivar</button>
+              </>
             ) : (
               <button type="button" className="btn" onClick={s.activarAlertas}><Icon nombre="volumen" />Activar sonido</button>
             )}

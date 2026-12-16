@@ -94,3 +94,12 @@ export function descripcionMagnitud(m: number | null): string {
   if (m >= 5) return "Sismo moderado";
   return "Sismo leve";
 }
+
+/**
+ * Borra los simulacros y simulaciones anteriores (no las alertas reales) para que un evento nuevo empiece limpio:
+ * sin «llegó» ni cuentas viejas en el mapa.
+ */
+export function sinSimulacros(e: EstadoAlertas): EstadoAlertas {
+  const quedan = Object.fromEntries(Object.entries(e.alertas).filter(([, a]) => !a.prueba));
+  return Object.keys(quedan).length === Object.keys(e.alertas).length ? e : { alertas: quedan, vistos: e.vistos };
+}

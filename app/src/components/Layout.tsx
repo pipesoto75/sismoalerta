@@ -42,7 +42,7 @@ export function Layout({ children }: { children: ReactNode }) {
 }
 
 function Cabecera() {
-  const { alertasActivas, activarAlertas, ahora, sincronizado, escenario } = useSismo();
+  const { alertasActivas, activarAlertas, sonidoListo, ahora, sincronizado, escenario } = useSismo();
   // en la repetición del 10 de agosto el reloj del monitor marca la hora de aquella mañana
   const rep = escenario?.repeticion ? diezago.evento.origen_unix + (ahora - escenario.origen) : null;
   return (
@@ -66,10 +66,16 @@ function Cabecera() {
             <span className="hidden font-mono text-[13px] text-hueso/55 xl:block" title="Hora de Colombia, sincronizada con el detector">{sincronizado ? `${horaCol(ahora)} COT` : ""}</span>
           )}
           <span className="hidden sm:block"><EstadoConexion /></span>
-          {!alertasActivas && (
+          {!alertasActivas ? (
             <button type="button" onClick={activarAlertas} className="btn-alerta min-h-[36px] px-3 py-1.5 text-[13.5px]">
               <Icon nombre="volumen" className="h-4 w-4" />Activar alertas
             </button>
+          ) : !sonidoListo ? (
+            <button type="button" onClick={activarAlertas} className="btn-o min-h-[36px] whitespace-nowrap border-magma/60 px-3 py-1.5 text-[13px] text-magma">
+              <Icon nombre="volumen" className="h-4 w-4" /><span className="sm:hidden">Rearmar sonido</span><span className="hidden sm:inline">Toque para rearmar el sonido</span>
+            </button>
+          ) : (
+            <span className="hidden items-center gap-1.5 text-[13px] text-hueso/60 sm:flex"><Icon nombre="volumen" className="h-4 w-4 text-[#4DB37A]" />Alertas activas</span>
           )}
           <NavLink to="/ajustes" aria-label="Ajustes" className={({ isActive }) =>
             `hidden h-9 w-9 items-center justify-center rounded-md border transition-colors md:flex ${isActive ? "border-hueso/40 text-hueso" : "border-borde text-hueso/60 hover:text-hueso"}`}>

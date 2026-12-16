@@ -6,6 +6,7 @@ import { buscarLugar, leerCoordenada, LIMITES, type Lugar } from "../lib/lugares
 import { distanciaGrados, KM_POR_GRADO, radioFrente, tiempoS } from "../lib/tiempos";
 import { Icon } from "./Icon";
 import { MapaMonitor } from "./MapaMonitor";
+import { Hoja, useEsMovil, type Posicion as PosHoja } from "./Hoja";
 import { fmt } from "./ui";
 
 export interface PropsSimulador {
@@ -31,26 +32,29 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
   const [toque, setToque] = useState<Toque>("epicentro");
   const [t, setT] = useState<number | null>(null);         // null: vista de intensidades máximas
   const [jugando, setJugando] = useState(false);
+  const [conAlerta, setConAlerta] = useState(true);
+  const movil = useEsMovil();
+  const [hoja, setHoja] = useState<PosHoja>("media");
+  const hojaAlto: Record<PosHoja, number> = { baja: enviarATodos ? 236 : 186, media: 0, alta: 0 };
   const [envio, setEnvio] = useState("");
   const [confirmar, setConfirmar] = useState(false);
   const r = useMemo(() => simularEscenario(esc), [esc]);
   const fin = Math.min(140, Math.max(...r.ciudades.map((c) => c.ts)) + 20);
 
-  const ultimo = useRef<number | null>(null);
+  // el reloj de la animación es el reloj de pared (no se atrasa si el navegador frena los cuadros) y arranca en el
+  // mismo instante que la alerta simulada: t = 0 es el origen del sismo, 2 s después del toque
+  const inicio = useRef(0);
   useEffect(() => {
     if (!jugando) return;
     let id = 0;
-    const paso = (ms: number) => {
-      if (ultimo.current !== null) setT((x) => {
-        const n = (x ?? -2) + (ms - ultimo.current!) / 1000;
-        if (n >= fin) { setJugando(false); return null; }
-        return n;
-      });
-      ultimo.current = ms;
+    const paso = () => {
+      const n = (performance.now() - inicio.current) / 1000 - 2;
+      if (n >= fin) { setJugando(false); setT(null); return; }
+      setT(n);
       id = requestAnimationFrame(paso);
     };
     id = requestAnimationFrame(paso);
-    return () => { cancelAnimationFrame(id); ultimo.current = null; };
+    return () => cancelAnimationFrame(id);
   }, [jugando, fin]);
   useEffect(() => { if (!confirmar) return; const x = setTimeout(() => setConfirmar(false), 4000); return () => clearTimeout(x); }, [confirmar]);
 
@@ -82,7 +86,17 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
     if (modo === "historico") setModo("propio");
     cambiar(p);
   };
-  const reproducir = () => { setT(-2); setJugando(true); };
+  // Reproducir: las ondas salen en el mapa y, al mismo tiempo, este teléfono recibe la alerta en el segundo en que el
+  // detector la emitiría (preliminar, confirmación, cuenta regresiva y sirena), como en un sismo real.
+  const reproducir = () => {
+    inicio.current = performance.now();
+    setT(-2); setJugando(true); setHoja("baja");
+    if (conAlerta && primera) {
+      if (!s.alertasActivas) s.activarAlertas();
+      s.simular({ ...esc, versiones: r.versiones }, 2);
+    }
+  };
+  const detener = () => { setJugando(false); setT(null); if (s.escenario?.fuente === "local") s.detenerSimulacion(); };
 
   const enviar = async () => {
     if (!enviarATodos) return;
@@ -92,24 +106,21 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
     try { setEnvio(await enviarATodos(esc, r.versiones)); } catch { setEnvio("No se pudo enviar."); }
   };
 
-  return (
-    <section className={`relative flex flex-col lg:flex-row ${alto}`}>
-      <div className="sticky top-14 z-20 h-[38vh] shrink-0 border-b border-borde lg:static lg:h-full lg:flex-1 lg:border-b-0">
+  const mapa = (margen: number) => (
         <MapaMonitor className="h-full w-full" intensidades={mmi} pgas={pga} frentes={frentes}
           epicentro={esc} usuario={punto} etiquetaUsuario={obs.tipo === "yo" ? "Usted" : "Su punto"} ciudadDestacada={obs.tipo === "lugar" ? obs.nombre : undefined}
           etiquetasCiudad={t === null ? etiquetas : {}} onElegir={elegirEnMapa}
-          titulo="Mapa del simulador: toque para poner el epicentro" rotularPga convenciones>
+          titulo="Mapa del simulador: toque para poner el epicentro" rotularPga convenciones margenInferior={margen}
+          seguir={jugando ? esc : null} seguirId={jugando ? `sim-${esc.lat}-${esc.lon}` : null}>
           <div className="pointer-events-none absolute left-3 top-3 hidden rounded-md border border-borde bg-noche/90 px-3 py-1.5 text-[13px] sm:block">
             {t !== null ? <span className="dato">t = {t >= 0 ? "+" : ""}{fmt(t)} s</span>
               : toque === "observador" ? <span className="text-onda">Toque el mapa para poner su punto</span>
               : <>Intensidad máxima esperada · <span className="text-hueso/60">toque el mapa para mover el epicentro</span></>}
           </div>
-          {t !== null && <div className="pointer-events-none absolute bottom-16 left-3 rounded-md border border-borde bg-noche/90 px-2.5 py-1 sm:hidden"><span className="dato text-[14px]">t = {t >= 0 ? "+" : ""}{fmt(t)} s</span></div>}
+          {t !== null && <div className="pointer-events-none absolute left-3 top-11 rounded-md border border-borde bg-noche/90 px-2.5 py-1 sm:hidden"><span className="dato text-[14px]">t = {t >= 0 ? "+" : ""}{fmt(t)} s</span></div>}
         </MapaMonitor>
-      </div>
-
-      <aside className="flex-1 border-borde bg-noche delgado lg:w-[420px] lg:flex-none lg:overflow-y-auto lg:border-l">
-        <div className="space-y-5 p-4 pb-6">
+  );
+  const encabezado = (
           <div>
             <p className="eyebrow">Simulador de sismos</p>
             <h1 className="mt-1 text-[22px] leading-tight">{esc.nombre ?? "Sismo personalizado"}</h1>
@@ -117,6 +128,28 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
               {Math.abs(esc.lat).toFixed(3)}° {esc.lat >= 0 ? "N" : "S"} · {Math.abs(esc.lon).toFixed(3)}° O · {esc.prof} km · M {fmt(esc.mag)}
             </p>
           </div>
+  );
+  const acciones = (
+          <div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" className="btn col-span-2 min-h-[48px] px-3 text-[15px]" onClick={jugando ? detener : reproducir}>
+                <Icon nombre={jugando ? "pausa" : "play"} className="h-4 w-4" />{jugando ? "Detener" : conAlerta && primera ? "Simular el sismo con alerta" : "Reproducir las ondas"}
+              </button>
+              <label className="col-span-2 flex items-center justify-center gap-2 text-[13px] text-hueso/70">
+                <input type="checkbox" checked={conAlerta} onChange={(e) => setConAlerta(e.target.checked)} className="h-4 w-4 accent-[#E5392B]" disabled={!primera} />
+                Que suene la alerta en este teléfono
+              </label>
+              {enviarATodos && (
+                <button type="button" className={`col-span-2 min-h-[44px] ${confirmar ? "btn" : "btn-alerta"}`} onClick={enviar} disabled={!primera}>
+                  <Icon nombre="señal" className="h-4 w-4" />{confirmar ? "¿Seguro? Toque otra vez" : "Enviar a todos los teléfonos"}
+                </button>
+              )}
+            </div>
+            {envio && <p className="mt-2 text-center text-[13px] text-hueso/65">{envio}</p>}
+            {!primera && <p className="mt-2 text-center text-[12.5px] text-hueso/50">Con estos datos no habría alerta: el sismo es muy débil o está lejos de las estaciones.</p>}
+          </div>
+  );
+  const detalle = (<>
 
           <div className="grid grid-cols-2 rounded-md border border-borde p-0.5" role="tablist" aria-label="Tipo de sismo">
             {([["historico", "Sismos históricos"], ["propio", "Crear un sismo"]] as const).map(([k, txt]) => (
@@ -164,26 +197,6 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
             <Cifra k="Primera alerta" v={primera ? `${fmt(primera.t)} s` : "–"} sub={primera ? (primera.preliminar ? "preliminar, 1 estación" : `red, ${primera.n} estaciones`) : "muy débil para alertar"} />
           </div>
 
-          {/* acciones: en el celular quedan fijas abajo, siempre a mano */}
-          <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-10 -mx-4 border-t border-borde bg-noche px-4 py-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0">
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" className="btn min-h-[44px] px-3" onClick={jugando ? () => { setJugando(false); setT(null); } : reproducir}>
-                <Icon nombre={jugando ? "pausa" : "play"} className="h-4 w-4" />{jugando ? "Detener" : "Reproducir"}
-              </button>
-              <button type="button" className="btn-o min-h-[44px] px-3" disabled={!primera}
-                onClick={() => { if (!s.alertasActivas) s.activarAlertas(); s.simular({ ...esc, versiones: r.versiones }); }}>
-                <Icon nombre="sirena" className="h-4 w-4" />Probar alerta
-              </button>
-              {enviarATodos && (
-                <button type="button" className={`col-span-2 min-h-[44px] ${confirmar ? "btn" : "btn-alerta"}`} onClick={enviar} disabled={!primera}>
-                  <Icon nombre="señal" className="h-4 w-4" />{confirmar ? "¿Seguro? Toque otra vez" : "Enviar a todos los teléfonos"}
-                </button>
-              )}
-            </div>
-            {envio && <p className="mt-2 text-center text-[13px] text-hueso/65">{envio}</p>}
-            {!primera && <p className="mt-2 text-center text-[12.5px] text-hueso/50">Con estos datos no habría alerta: el sismo es muy débil o está lejos de las estaciones.</p>}
-          </div>
-
           <div>
             <p className="label">Ciudades</p>
             <table className="mt-2 w-full text-[13.5px]">
@@ -220,12 +233,43 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
               ))}
             </ul>
           </div>
-          <p className="pb-20 text-[12.5px] leading-snug text-hueso/45 lg:pb-0">
+          <p className="text-[12.5px] leading-snug text-hueso/45">
             Movimiento del suelo en roca con el modelo de Youngs et al. (1997) e intensidad con Worden et al. (2012). Los suelos
             blandos pueden amplificarlo. La alerta sigue la lógica del detector real (preliminar con una estación si M ≥ 5,8 y
             la estación está a menos de 60 km; confirmación con 5 estaciones) y la cuenta resta 1 s + 2 % del viaje de la onda S.
             Es una estimación educativa, no un pronóstico.
           </p>
+  </>);
+
+  if (movil) {
+    // celular: el mapa a pantalla completa y todo lo demás en una hoja que se arrastra; abajo, siempre a mano,
+    // el sismo elegido y el botón para simularlo
+    return (
+      <section className="relative h-[calc(100dvh-56px-56px-env(safe-area-inset-bottom)-var(--franja,0px))] overflow-hidden">
+        <div className="absolute inset-0">{mapa(hojaAlto.baja)}</div>
+        <Hoja posicion={hoja} onPosicion={setHoja} baja={hojaAlto.baja} resumen={
+          <div className="space-y-3 px-4 pb-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="truncate text-[16px] font-semibold">{esc.nombre ?? "Sismo personalizado"}</p>
+              <p className="shrink-0 font-mono text-[12.5px] text-hueso/60">M {fmt(esc.mag)} · {esc.prof} km</p>
+            </div>
+            {acciones}
+          </div>
+        }>
+          <div className="space-y-5 p-4 pb-8">{detalle}</div>
+        </Hoja>
+      </section>
+    );
+  }
+
+  return (
+    <section className={`relative flex flex-row ${alto}`}>
+      <div className="h-full flex-1">{mapa(0)}</div>
+      <aside className="delgado w-[420px] flex-none overflow-y-auto border-l border-borde bg-noche">
+        <div className="space-y-5 p-4 pb-6">
+          {encabezado}
+          {acciones}
+          {detalle}
         </div>
       </aside>
     </section>

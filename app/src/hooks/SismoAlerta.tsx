@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { leerMensaje } from "../lib/mensajes";
-import { agregarVersion, alertaPrincipal, estadoInicial, limpiar, segundosParaS, type EstadoAlertas } from "../lib/alerta";
+import { agregarVersion, alertaPrincipal, sinSimulacros, estadoInicial, limpiar, segundosParaS, type EstadoAlertas } from "../lib/alerta";
 import { Reloj } from "../lib/reloj";
 import { mensajesSimulados, reproducir, type VersionGrabada } from "../lib/simulacion";
 import { activarAudio, audioActivo, detenerSirenaMp3, hablar, mantenerPantalla, sirenaMp3, vibrar } from "../lib/sonido";
@@ -70,8 +70,12 @@ function dispositivo() {
 }
 
 interface Estado { e: EstadoAlertas; registro: Record<string, Alerta> }
-type Accion = { tipo: "version"; m: MensajeSismo; ahora: number; usuario: Posicion | null } | { tipo: "limpiar"; ahora: number };
+type Accion = { tipo: "version"; m: MensajeSismo; ahora: number; usuario: Posicion | null } | { tipo: "limpiar"; ahora: number } | { tipo: "reiniciar" };
 function reducir(s: Estado, a: Accion): Estado {
+  if (a.tipo === "reiniciar") {
+    const e = sinSimulacros(s.e);
+    return e === s.e ? s : { ...s, e };
+  }
   if (a.tipo === "limpiar") {
     const e = limpiar(s.e, a.ahora);
     return e === s.e ? s : { ...s, e };
@@ -99,7 +103,9 @@ interface Valor {
   alertasActivas: boolean;
   pantallaEncendida: boolean;
   activarAlertas: () => Promise<void>;
-  simular: (e?: Escenario & { versiones: VersionGrabada[] }) => void;
+  desactivarAlertas: () => void;
+  sonidoListo: boolean;
+  simular: (e?: Escenario & { versiones: VersionGrabada[] }, enSegundos?: number) => void;
   repetir: (antes?: number) => void;
   detenerSimulacion: () => void;
   simulando: boolean;
@@ -126,8 +132,12 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
   const [s, despachar] = useReducer(reducir, { e: estadoInicial, registro: {} });
   const [ahora, setAhora] = useState(() => Date.now() / 1000);
   const [prefs, setPrefs] = useState<Preferencias>(leerPrefs);
-  const [alertasActivas, setAlertasActivas] = useState(false);
+  // «Activar alertas» se recuerda: al volver, el sonido se arma solo con el primer toque en cualquier parte
+  // (los navegadores no dejan sonar audio hasta que la persona toca la página).
+  const [alertasActivas, setAlertasActivas] = useState(() => { try { return localStorage.getItem("sismoalerta.activas") === "1"; } catch { return false; } });
   const [pantallaEncendida, setPantalla] = useState(false);
+  /** El audio de esta visita ya está desbloqueado (hace falta un toque por visita). */
+  const [sonidoListo, setSonidoListo] = useState(false);
   const [simulando, setSimulando] = useState(false);
   const [escenario, setEscenario] = useState<EscenarioActivo | null>(null);
   const [minimizada, minimizar] = useState<string | null>(null);
@@ -147,13 +157,17 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
   /** Programa un sismo (simulacro del panel o simulación local): mismo camino que una alerta real. */
   const programar = useCallback((esc: EscenarioActivo, versiones: VersionGrabada[]) => {
     cancelarSim.current?.();
+    // evento nuevo: se borra todo lo del anterior (alertas simuladas, intensidades, sirena, pantalla minimizada)
+    despachar({ tipo: "reiniciar" });
+    setIntensidades({});
+    detenerSirenaMp3();
     const msgs = mensajesSimulados(versiones, esc.origen, esc.id);
     setEscenario(esc);
     setSimulando(true);
     minimizar(null);
     const cancelar = reproducir(msgs, () => reloj.current.ahora(), recibir);
     const finS = Math.max(...versiones.map((v) => v.t)) + 60;
-    const fin = setTimeout(() => { setSimulando(false); setEscenario(null); }, Math.max(1000, (esc.origen + finS - reloj.current.ahora()) * 1000));
+    const fin = setTimeout(() => { setSimulando(false); setEscenario(null); despachar({ tipo: "reiniciar" }); setIntensidades({}); }, Math.max(1000, (esc.origen + finS - reloj.current.ahora()) * 1000));
     cancelarSim.current = () => { cancelar(); clearTimeout(fin); };
   }, [recibir]);
 
@@ -330,10 +344,30 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
   const activarAlertas = useCallback(async () => {
     const ok = await activarAudio();
     setAlertasActivas(ok);
+    setSonidoListo(ok);
+    try { localStorage.setItem("sismoalerta.activas", ok ? "1" : "0"); } catch { /* modo privado */ }
     setPantalla(await mantenerPantalla());
     if (prefs.vibracion) vibrar(60);
     if (!ubicacionRef.current) pedirUbicacion();
   }, [prefs.vibracion, pedirUbicacion]);
+
+  // si ya las había activado antes, el primer toque (o tecla) vuelve a armar el sonido y la pantalla encendida
+  useEffect(() => {
+    if (!alertasActivas) return;
+    const armar = async () => {
+      quitar();
+      setSonidoListo(await activarAudio());
+      setPantalla(await mantenerPantalla());
+    };
+    const quitar = () => ["pointerdown", "keydown", "touchend"].forEach((e) => window.removeEventListener(e, armar, true));
+    ["pointerdown", "keydown", "touchend"].forEach((e) => window.addEventListener(e, armar, { capture: true, passive: true }));
+    return quitar;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const desactivarAlertas = useCallback(() => {
+    setAlertasActivas(false);
+    try { localStorage.setItem("sismoalerta.activas", "0"); } catch { /* modo privado */ }
+  }, []);
 
   const detenerSimulacion = useCallback(() => {
     cancelarSim.current?.();
@@ -341,14 +375,17 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     setSimulando(false);
     setEscenario(null);
     detenerSirenaMp3();
+    despachar({ tipo: "reiniciar" });
+    setIntensidades({});
   }, []);
 
   /** Simulación SOLO en este teléfono: un escenario del simulador o, por defecto, el 10 de agosto. */
-  const simular = useCallback((e?: Escenario & { versiones: VersionGrabada[] }) => {
+  const simular = useCallback((e?: Escenario & { versiones: VersionGrabada[] }, enSegundos?: number) => {
     const vs = e?.versiones ?? (diezago.versiones as VersionGrabada[]);
     if (!vs.length) return;
-    // el sismo "ocurre" para que la primera alerta salga 1 s después del toque
-    const origen = reloj.current.ahora() - vs[0].t + 1;
+    // por defecto el sismo "ocurre" para que la primera alerta salga 1 s después del toque; con `enSegundos`, el
+    // origen queda en ese futuro (el simulador anima las ondas desde ese instante y la alerta sale cuando toca)
+    const origen = enSegundos !== undefined ? reloj.current.ahora() + enSegundos : reloj.current.ahora() - vs[0].t + 1;
     const base = e ?? { lat: EV10.lat, lon: EV10.lon, prof: EV10.prof_km, mag: EV10.magnitud, nombre: "10 de agosto de 2026" };
     programar({ ...base, id: `prueba-${Math.round(origen)}`, origen, fuente: "local" }, vs);
   }, [programar]);
@@ -366,7 +403,7 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
 
   const valor: Valor = useMemo(() => ({
     conexion, estaciones, latenciaDatos, intensidades, ahora, alerta, escenario, prefs, cambiarPrefs, alertasActivas, pantallaEncendida,
-    activarAlertas, simular, repetir, detenerSimulacion, simulando, minimizada, minimizar, silenciar,
+    activarAlertas, desactivarAlertas, sonidoListo, simular, repetir, detenerSimulacion, simulando, minimizada, minimizar, silenciar,
     desfaseReloj: reloj.current.desfase,
     sincronizado: reloj.current.sincronizado,
     registro: Object.values(s.registro).sort((a, b) => b.recibidaEn - a.recibidaEn),
@@ -374,7 +411,7 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     segundosS: (a: Alerta, c?: Lugar) => segundosParaS(a, c ?? prefs.ciudad, ahora),
     ubicacion, estadoUbicacion, pedirUbicacion, olvidarUbicacion,
   }), [conexion, estaciones, latenciaDatos, intensidades, ahora, alerta, escenario, prefs, cambiarPrefs, alertasActivas, pantallaEncendida,
-    activarAlertas, simular, repetir, detenerSimulacion, simulando, minimizada, silenciar, s.registro, ubicacion, estadoUbicacion, pedirUbicacion, olvidarUbicacion]);
+    activarAlertas, desactivarAlertas, sonidoListo, simular, repetir, detenerSimulacion, simulando, minimizada, silenciar, s.registro, ubicacion, estadoUbicacion, pedirUbicacion, olvidarUbicacion]);
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }
 

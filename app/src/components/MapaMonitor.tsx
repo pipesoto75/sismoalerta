@@ -53,12 +53,14 @@ export interface PropsMapa {
   seguirId?: string | null;
   /** Si existe, la ficha de la estación ofrece abrir su sismograma. */
   onSismograma?: (id: string) => void;
+  /** Espacio tapado abajo (p. ej. por la hoja del celular): los controles del mapa suben esa cantidad. */
+  margenInferior?: number;
 }
 
 export function MapaMonitor({
   encuadre = "colombia", intensidades = {}, pgas = {}, frentes, epicentro, epicentroReal, usuario, etiquetaUsuario = "Usted", puntos = [],
   ciudadDestacada, etiquetasCiudad = {}, ciudadesSacudidas = [], onElegir, className = "", titulo = "Mapa sísmico de Colombia",
-  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma,
+  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma, margenInferior = 0,
 }: PropsMapa) {
   const caja = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -100,7 +102,7 @@ export function MapaMonitor({
     const marco: Feature<Polygon> = { type: "Feature", properties: {}, geometry: { type: "Polygon",
       coordinates: [[[c.lon[0], c.lat[0]], [c.lon[0], c.lat[1]], [c.lon[1], c.lat[1]], [c.lon[1], c.lat[0]], [c.lon[0], c.lat[0]]]] } };
     const pad = Math.min(tam.w, tam.h) * 0.05;
-    const proy = geoMercator().fitExtent([[pad, pad], [tam.w - pad, tam.h - pad]], marco);
+    const proy = geoMercator().fitExtent([[pad, pad], [tam.w - pad, tam.h - pad - margenInferior]], marco);
     const ruta = geoPath(proy);
     const fc = paises as unknown as FeatureCollection;
     const paso = encuadre === "eje" ? 1 : 2;
@@ -109,7 +111,7 @@ export function MapaMonitor({
     for (let y = -8; y <= 16; y += paso) paralelos.push(y);
     return { ruta, proy, meridianos, paralelos,
       fondo: fc.features.map((f) => ({ nombre: (f.properties as { nombre: string }).nombre, d: ruta(f) ?? "" })) };
-  }, [encuadre, tam]);
+  }, [encuadre, tam, margenInferior]);
 
   const seguido = useRef<string | null>(null);
   useEffect(() => {
@@ -121,7 +123,7 @@ export function MapaMonitor({
     if (!seguir) { el.call(zRef.current.transform, zoomIdentity); return; }
     const [x, y] = proy([seguir.lon, seguir.lat]) ?? [tam.w / 2, tam.h / 2];
     const kk = encuadre === "eje" ? 1.4 : 3.2;
-    el.call(zRef.current.transform, zoomIdentity.translate(tam.w / 2 - x * kk, tam.h / 2 - y * kk).scale(kk));
+    el.call(zRef.current.transform, zoomIdentity.translate(tam.w / 2 - x * kk, (tam.h - margenInferior) / 2 - y * kk).scale(kk));
   }, [seguir, seguirId, proy, tam, encuadre]);
 
   const k = zt.k;
@@ -314,7 +316,7 @@ export function MapaMonitor({
       })()}
 
       {/* escala, norte y coordenadas del cursor */}
-      <div className={`pointer-events-none absolute bottom-5 z-10 flex flex-col items-end gap-1 text-[11px] text-hueso/60 ${controles ? "right-14 sm:right-16" : "right-3"}`}>
+      <div style={{ bottom: 20 + margenInferior }} className={`pointer-events-none absolute z-10 flex flex-col items-end gap-1 text-[11px] text-hueso/60 ${controles ? "right-14 sm:right-16" : "right-3"}`}>
         {escala && (
           <div className="flex flex-col items-end">
             <span className="font-mono">{escala.km} km</span>
@@ -323,7 +325,7 @@ export function MapaMonitor({
         )}
         {cursor && <span className="hidden font-mono sm:block">{Math.abs(cursor.lat).toFixed(3)}° {cursor.lat >= 0 ? "N" : "S"} · {Math.abs(cursor.lon).toFixed(3)}° O</span>}
       </div>
-      <div className={`pointer-events-none absolute right-3 z-10 flex w-9 flex-col items-center text-hueso/60 ${controles ? "bottom-[136px]" : "top-3"}`}>
+      <div style={controles ? { bottom: 136 + margenInferior } : undefined} className={`pointer-events-none absolute right-3 z-10 flex w-9 flex-col items-center text-hueso/60 ${controles ? "" : "top-3"}`}>
         <svg viewBox="0 0 20 26" className="h-6 w-5"><path d="M10 1 L16 19 L10 15 L4 19Z" fill="currentColor" /></svg>
         <span className="text-[11px] font-semibold">N</span>
       </div>
@@ -334,7 +336,7 @@ export function MapaMonitor({
         </p>
       )}
       {controles && (
-        <div className="absolute bottom-5 right-3 z-10 flex flex-col overflow-hidden rounded-md border border-borde bg-noche/90">
+        <div style={{ bottom: 20 + margenInferior }} className="absolute right-3 z-10 flex flex-col overflow-hidden rounded-md border border-borde bg-noche/90">
           <button type="button" onClick={() => z(1.6)} className="flex h-9 w-9 items-center justify-center text-[18px] text-hueso/80 hover:bg-hueso/10" aria-label="Acercar">+</button>
           <button type="button" onClick={() => z(1 / 1.6)} className="flex h-9 w-9 items-center justify-center border-t border-borde text-[18px] text-hueso/80 hover:bg-hueso/10" aria-label="Alejar">−</button>
           <button type="button" onClick={reiniciar} className="flex h-9 w-9 items-center justify-center border-t border-borde text-[12px] font-semibold text-hueso/80 hover:bg-hueso/10" aria-label="Ver todo el mapa">⤢</button>
@@ -342,7 +344,7 @@ export function MapaMonitor({
       )}
 
       {convenciones && (
-        <div className="absolute bottom-5 left-3 z-10 max-w-[calc(100%-5rem)]">
+        <div style={{ bottom: 20 + margenInferior }} className="absolute left-3 z-10 max-w-[calc(100%-5rem)]">
           {verConv ? <Convenciones onCerrar={() => setVerConv(false)} compactas={convenciones === "compactas"} conFrentes={!!frentes} conUsuario={!!usuario} />
             : <button type="button" onClick={() => setVerConv(true)} className="rounded-md border border-borde bg-noche/90 px-3 py-2 text-[13px] font-medium text-hueso/80 hover:text-hueso">Convenciones</button>}
         </div>

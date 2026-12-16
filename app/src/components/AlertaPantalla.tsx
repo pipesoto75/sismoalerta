@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import { useSismo } from "../hooks/SismoAlerta";
 import { useMapaVivo } from "../hooks/useMapaVivo";
@@ -36,7 +36,6 @@ export function AlertaPantalla() {
 function Contenido({ a }: { a: Alerta }) {
   const s = useSismo();
   const vivo = useMapaVivo();
-  const reducir = useReducedMotion();
   const seg = s.segundosS(a);
   const inicial = useRef<number | null>(null);
   if (inicial.current === null && seg !== null && seg > 0) inicial.current = seg;
@@ -60,7 +59,7 @@ function Contenido({ a }: { a: Alerta }) {
   }
 
   return (
-    <div className={`min-h-full ${llegando && !reducir ? "animate-sacudida" : ""}`}>
+    <div className="min-h-full">
       {/* franja superior: lo esencial, legible a dos metros */}
       <div className="relative overflow-hidden bg-rojo">
         {/* la preliminar lleva franjas: aún no la confirma la red */}

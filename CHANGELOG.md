@@ -2,6 +2,16 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Celular, alertas recordadas y simulador con alerta (16 de diciembre, noche)
+
+- Cada evento nuevo (simulación, simulacro del panel o repetición del 10 de agosto) empieza limpio: se borran las alertas simuladas anteriores, las intensidades, la sirena y la gráfica de PGA. Ya no queda el «llegó» del sismo anterior en el mapa. Las alertas reales nunca se borran.
+- «Activar alertas» se recuerda en el teléfono: al volver, el primer toque en cualquier parte rearma el sonido (el navegador exige un toque por visita). Se puede desactivar en Ajustes.
+- Celular: el monitor y el simulador usan el mapa a pantalla completa y una hoja que se arrastra desde abajo (tres alturas), como en las apps de mapas.
+- Simulador: «Simular el sismo con alerta» anima las ondas y, en el mismo reloj, hace sonar la alerta en el teléfono en el segundo en que el detector la emitiría. El mapa se acerca al epicentro.
+- Sin sacudida de pantalla cuando llega la onda S.
+- Ícono de la pestaña nuevo (archivos renombrados a marca*.svg/png para que los navegadores no usen el viejo en caché).
+- `scripts/probar_vivo.py`: lista las estaciones de Colombia y alrededores que transmiten en vivo y en abierto (EarthScope, GEOFON, GeoShake) y mide su retraso.
+
 ## Simulador personalizado, celular y barrido de errores (16 de diciembre, tarde)
 
 - Simulador con dos modos: **Sismos históricos** y **Crear un sismo**. El epicentro se pone buscando un municipio (sin importar tildes), escribiendo latitud y longitud (acepta coma decimal y longitud sin signo), «bajo mi ubicación» o tocando el mapa. Magnitud y profundidad con deslizador y atajos.

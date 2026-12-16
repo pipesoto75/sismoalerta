@@ -7,6 +7,7 @@ import { ciudadMasCercana } from "../lib/ubicacion";
 import { CIUDADES } from "../lib/tipos";
 import { Icon } from "../components/Icon";
 import { MapaMonitor } from "../components/MapaMonitor";
+import { Hoja, useEsMovil, type Posicion as PosHoja } from "../components/Hoja";
 const Sismograma = lazy(() => import("../components/Sismograma").then((m) => ({ default: m.Sismograma })));
 import { fmt, nombreLugar } from "../components/ui";
 import { fechaCol, horaCol } from "../lib/repeticion";
@@ -24,39 +25,92 @@ export default function Monitor() {
   const [sis, setSis] = useState<string | null>(null);
   const tSis = s.escenario?.repeticion ? Math.round(vivo.t * 4) / 4 : null;
 
+  const movil = useEsMovil();
+  const [hoja, setHoja] = useState<PosHoja>("baja");
+
+  const paneles = (<>
+    <Estado enCurso={enCurso} t={vivo.t} />
+    <SuLugar />
+    <PanelPga key={s.escenario?.id ?? "vivo"} mmi={vivo.mmi} pga={vivo.pga} />
+    <MasIntensas mmi={vivo.mmi} pga={vivo.pga} onElegir={setSis} />
+    <Registro />
+    <div className="grid grid-cols-2 gap-2 p-4">
+      {s.simulando ? (
+        <button type="button" onClick={s.detenerSimulacion} className="btn-o col-span-2"><Icon nombre="pausa" className="h-4 w-4" />{s.escenario?.repeticion ? "Detener la repetición" : "Detener simulación"}</button>
+      ) : (<>
+        <button type="button" onClick={() => { if (!s.alertasActivas) s.activarAlertas(); s.repetir(20); setHoja("baja"); }} className="btn-o col-span-2"><Icon nombre="historial" className="h-4 w-4" />Repetir el 10 de agosto aquí</button>
+        <button type="button" onClick={() => { if (!s.alertasActivas) s.activarAlertas(); s.simular(); }} className="btn-o"><Icon nombre="sirena" className="h-4 w-4" />Probar alerta</button>
+        <Link to="/simulador" className="btn-o"><Icon nombre="mapa" className="h-4 w-4" />Simulador</Link>
+      </>)}
+    </div>
+  </>);
+
+  const mapa = (margen: number) => (
+    <MapaMonitor className="h-full w-full" intensidades={vivo.mmi} pgas={vivo.pga} frentes={vivo.frentes}
+      epicentro={vivo.epicentro} epicentroReal={vivo.epicentroReal} usuario={s.ubicacion} margenInferior={margen}
+      ciudadDestacada={s.prefs.ciudad} etiquetasCiudad={etiquetas} ciudadesSacudidas={sacudidas} convenciones="compactas" rotularPga
+      seguir={vivo.epicentroReal ?? vivo.epicentro ?? null} seguirId={s.escenario?.id ?? (s.alerta && s.alerta.fase !== "cancelada" ? s.alerta.id : null)}
+      onSismograma={setSis} titulo="Monitor en vivo de las estaciones sismológicas de Colombia" />
+  );
+  const visor = sis && (
+    <div className="fixed inset-0 z-50 border-borde lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-auto lg:z-20 lg:h-[min(470px,70%)] lg:border-t">
+      <Suspense fallback={<div className="flex h-full items-center justify-center bg-noche text-[14px] text-hueso/50">Cargando el sismograma…</div>}>
+        <Sismograma id={sis} t={tSis} onCerrar={() => setSis(null)} />
+      </Suspense>
+    </div>
+  );
+
+  if (movil) {
+    // celular: el mapa ocupa toda la pantalla y el estado va en una hoja que se arrastra desde abajo
+    return (
+      <section className="relative h-[calc(100dvh-56px-56px-env(safe-area-inset-bottom)-var(--franja,0px))] overflow-hidden">
+        <div className="absolute inset-0">{mapa(140)}</div>
+        <Hoja posicion={hoja} onPosicion={setHoja} resumen={<ResumenMovil enCurso={enCurso} t={vivo.t} pga={vivo.pga} mmi={vivo.mmi} />}>
+          {paneles}
+        </Hoja>
+        {visor}
+      </section>
+    );
+  }
+
   return (
-    <section className="flex flex-col pb-16 lg:h-[calc(100dvh-56px-var(--franja,0px))] lg:flex-row lg:pb-0">
-      <aside className="delgado order-2 border-borde lg:order-1 lg:w-[360px] lg:shrink-0 lg:overflow-y-auto lg:border-r">
-        <Estado enCurso={enCurso} t={vivo.t} />
-        <SuLugar />
-        <PanelPga mmi={vivo.mmi} pga={vivo.pga} />
-        <MasIntensas mmi={vivo.mmi} pga={vivo.pga} onElegir={setSis} />
-        <Registro />
-        <div className="grid grid-cols-2 gap-2 p-4">
-          {s.simulando ? (
-            <button type="button" onClick={s.detenerSimulacion} className="btn-o col-span-2"><Icon nombre="pausa" className="h-4 w-4" />{s.escenario?.repeticion ? "Detener la repetición" : "Detener simulación"}</button>
-          ) : (<>
-            <button type="button" onClick={() => { if (!s.alertasActivas) s.activarAlertas(); s.repetir(20); }} className="btn-o col-span-2"><Icon nombre="historial" className="h-4 w-4" />Repetir el 10 de agosto aquí</button>
-            <button type="button" onClick={() => { if (!s.alertasActivas) s.activarAlertas(); s.simular(); }} className="btn-o"><Icon nombre="sirena" className="h-4 w-4" />Probar alerta</button>
-            <Link to="/simulador" className="btn-o"><Icon nombre="mapa" className="h-4 w-4" />Simulador</Link>
-          </>)}
-        </div>
-      </aside>
-      <div className="relative order-1 h-[62vh] lg:order-2 lg:h-full lg:flex-1">
-      <MapaMonitor className="h-full w-full" intensidades={vivo.mmi} pgas={vivo.pga} frentes={vivo.frentes}
-        epicentro={vivo.epicentro} epicentroReal={vivo.epicentroReal} usuario={s.ubicacion}
-        ciudadDestacada={s.prefs.ciudad} etiquetasCiudad={etiquetas} ciudadesSacudidas={sacudidas} convenciones="compactas" rotularPga seguir={vivo.epicentroReal ?? vivo.epicentro ?? null} seguirId={s.escenario?.id ?? (s.alerta && s.alerta.fase !== "cancelada" ? s.alerta.id : null)}
-        onSismograma={setSis}
-        titulo="Monitor en vivo de las estaciones sismológicas de Colombia" />
-        {sis && (
-          <div className="fixed inset-0 z-50 border-borde lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-auto lg:z-20 lg:h-[min(470px,70%)] lg:border-t">
-            <Suspense fallback={<div className="flex h-full items-center justify-center bg-noche text-[14px] text-hueso/50">Cargando el sismograma…</div>}>
-              <Sismograma id={sis} t={tSis} onCerrar={() => setSis(null)} />
-            </Suspense>
-          </div>
-        )}
+    <section className="flex h-[calc(100dvh-56px-var(--franja,0px))] flex-row">
+      <aside className="delgado w-[360px] shrink-0 overflow-y-auto border-r border-borde">{paneles}</aside>
+      <div className="relative h-full flex-1">
+        {mapa(0)}
+        {visor}
       </div>
     </section>
+  );
+}
+
+/** Lo que se ve con la hoja abajo: el estado en una línea y, si hay alerta, la cuenta regresiva grande. */
+function ResumenMovil({ enCurso, t, pga, mmi }: { enCurso: boolean; t: number; pga: Record<string, number>; mmi: Record<string, number> }) {
+  const s = useSismo();
+  const a = s.alerta && s.alerta.fase !== "cancelada" ? s.alerta : null;
+  const seg = a ? s.segundosS(a) : null;
+  const top = Object.entries(pga).filter(([k]) => (mmi[k] ?? 0) >= 2).sort((x, y) => y[1] - x[1])[0];
+  const rep = s.escenario?.repeticion;
+  return (
+    <div className="flex items-center gap-3 px-4 pb-3">
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${enCurso ? "bg-magma" : s.conexion === "conectado" ? "bg-[#4DB37A]" : "bg-hueso/30"}`} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[16px] font-semibold leading-tight">
+          {rep ? `Repetición · ${horaCol(diezago.evento.origen_unix + t)}` : a ? (a.fase === "preliminar" ? "Alerta preliminar" : `Sismo M ${a.magnitud ? fmt(a.magnitud) : "–"}`)
+            : enCurso ? "Sismo en curso" : s.conexion === "conectado" ? "Sin actividad sísmica relevante" : "Reconectando…"}
+        </p>
+        <p className="truncate text-[13px] text-hueso/55">
+          {top ? <>PGA máx. <span className="font-mono text-hueso/80">{fmt(top[1], top[1] >= 100 ? 0 : 1)} gal</span> en {top[0]}</>
+            : `${s.estaciones ?? "–"} estaciones · ${nombreLugar(s.prefs.ciudad)}`}
+        </p>
+      </div>
+      {seg !== null && (
+        <div className="text-right">
+          <p className="dato text-[30px] leading-none text-magma">{seg <= 0 ? "0" : Math.ceil(seg)}</p>
+          <p className="text-[11px] text-hueso/55">s onda S</p>
+        </div>
+      )}
+    </div>
   );
 }
 
