@@ -2,6 +2,48 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Corregido
+- Réplica en la nube: ya no manda de golpe la señal anterior a la ventana de espera (causaba latencias de 50 s y un falso evento).
+- Réplica: los PutRecords se envían en paralelo (16 hilos) y se reintentan los registros rechazados. Antes cada
+  llamada esperaba la respuesta y, con una red lenta, la réplica se atrasaba ~1 s por segundo de señal.
+- `.envrc` activa el entorno virtual; `requirements-dev.txt` incluye `botocore[crt]` para `aws login`.
+
+- Nube: el asociador usaba el reloj de pared. Cuando el detector se atrasaba, las estaciones "debían" haber detectado
+  ondas P cuyos datos aún no se procesaban: en la réplica del 16 de diciembre eso canceló el sismo real a los 42 s y
+  descartó la alerta preliminar. Ahora razona con el tiempo de los datos (percentil 80 del fin de los paquetes) y la
+  cuenta regresiva se calcula con el reloj real al publicar. `simulacion.py` hace lo mismo.
+- Nube: ciclos de hasta 18 s durante la coda del M7. El asociador ahora limita los candidatos (15 detecciones más
+  tempranas en 45 s), trata como coda las redetecciones hasta 240 s por estación (S + 180 s con sismo fuerte), tiene
+  un presupuesto de 0,25 s por ciclo y usa distancias y tiempos de viaje escalares rápidos (caché y `math`).
+
+- La alerta preliminar no llegaba en la nube: su profundidad desconocida (NaN) no es JSON válido; EventBridge la
+  rechazaba, el navegador no la podía leer y el ciclo fallaba. Ahora se publica con `prof_km: null`, JSON estricto,
+  y cada canal (navegadores, EventBridge, DynamoDB) falla por separado sin tumbar a los demás.
+- Con el presupuesto por ciclo agotado, las semillas viejas acaparaban el tiempo y el sismo real se retrasaba
+  (37–53 s en el escenario denso); ahora se evalúan primero las más recientes.
+
+- Cuenta regresiva optimista: con pocas estaciones se usaba solo la mejor localización. En la nube, con 8 estaciones,
+  prometió 13,2 s en Pereira cuando quedaban 9,6; con los datos reales, con 6 estaciones y 31 km de error, prometió
+  4 s de más en Medellín. Ahora la cuenta usa la **región de confianza**: todos los hipocentros (±0,75°, 6
+  profundidades) con RMS ≤ mejor + 0,2 s, cada uno con su propio origen, y la onda S más temprana. El margen es
+  1 s + 2 % del viaje de la S. En las ciudades a menos de 80 km de la estación de la alerta preliminar, la cuenta de
+  la preliminar sirve de piso (así la cuenta no cae de 8,4 s a 1,5 s al confirmar la red). Con los datos reales, al
+  ritmo de la nube, con 3 órdenes de llegada y latencias de 1 y 3 s: ninguna versión prometió de más (margen
+  mínimo 0,6 s, en Bogotá) y 0 falsas alarmas.
+- Sismo fantasma durante la coda (5 estaciones, cancelado a los 12 s): las llegadas P que `_ampliar` no aceptó por
+  residuo quedaban libres. Ahora cuentan como parte del sismo fuerte desde su P teórica − 3 s.
+
+### Agregado
+- `scripts/perfil_nube.py`: reproduce el ritmo de la nube (5 ciclos por segundo) con los datos reales y mide el ciclo
+  más lento, las alertas, las falsas alarmas y si alguna versión de la cuenta regresiva prometió más tiempo del real.
+
+### Cambiado
+- Detector en Fargate con 1 vCPU / 2 GB.
+- Registros `CARGA` (ocupación del detector cada 10 s) y `ALERTA` (cada alerta con su tiempo desde el origen).
+- La réplica informa el atraso del envío cada 10 s.
+
 ## [0.5.0] — 2026-12-15
 
 ### Agregado

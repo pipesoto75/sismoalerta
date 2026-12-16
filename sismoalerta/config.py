@@ -33,3 +33,13 @@ PRELIM_RAZON = 10.0          # STA/LTA mínimo de la detección
 PRELIM_DATOS_S = 1.0         # segundos de onda P medidos antes de decidir
 PRELIM_CONFIRMAR_S = 8.0     # si la red no confirma (≥ 5 estaciones) en este tiempo, la alerta se cancela
 PRELIM_RADIO_KM = 150.0      # la confirmación debe localizar el sismo a menos de esta distancia de la estación
+
+# Rendimiento en la nube (lecciones de la réplica del 16 de diciembre en Fargate)
+CODA_ESTACION_S = 240.0      # redetecciones de una estación asociada a un sismo durante su coda
+CODA_RED_S = 180.0           # con un sismo fuerte (≥15 estaciones): detecciones hasta S teórica + esto son coda
+VENTANA_SEMILLA_S = 45.0     # la onda P cruza 250 km en menos de ~40 s: más allá no es el mismo sismo
+CAND_MAX = 15                # detecciones más tempranas que se usan para declarar (luego _ampliar suma el resto)
+PRESUPUESTO_CICLO_S = 0.25   # tiempo máximo por ciclo buscando sismos nuevos
+CUENTA_DELTA_RMS_S = 0.2
+MARGEN_CUENTA_FRAC = 0.02    # margen proporcional al tiempo de viaje de la S
+PISO_RADIO_KM = 80.0         # ciudades donde la cuenta de la alerta preliminar sirve de piso

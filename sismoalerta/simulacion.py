@@ -17,7 +17,10 @@ def correr(estaciones, senales, t_ini, fs=100.0, paquete_s=1.0, latencia_s=0.0, 
         nuevas = []
         for est, x in senales.items():
             nuevas += det.procesar(est, t0, fs, x[i:i + k])
-        for s in asoc.agregar(nuevas, ahora, activas=senales.keys()):
-            d = s.a_dict(); historial.append(d)
+        # como en producción: el asociador razona con el tiempo de los datos y la alerta sale con el reloj real
+        t_datos = t0 + paquete_s
+        for s in asoc.agregar(nuevas, t_datos, activas=senales.keys()):
+            d = dict(s.a_dict(), declarado_en=ahora, segundos_hasta_onda_s=s.cuenta_regresiva(ahora))
+            historial.append(d)
             if al_alertar: al_alertar(d)
     return historial

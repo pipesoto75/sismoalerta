@@ -39,7 +39,7 @@ class SismoAlertaStack(Stack):
         vpc = ec2.Vpc(self, "Red", max_azs=2, nat_gateways=0,
                       subnet_configuration=[ec2.SubnetConfiguration(name="publica", subnet_type=ec2.SubnetType.PUBLIC)])
         cluster = ecs.Cluster(self, "Cluster", vpc=vpc, cluster_name="sismoalerta")
-        tarea = ecs.FargateTaskDefinition(self, "TareaDetector", cpu=512, memory_limit_mib=1024,
+        tarea = ecs.FargateTaskDefinition(self, "TareaDetector", cpu=1024, memory_limit_mib=2048,
                                           runtime_platform=ecs.RuntimePlatform(
                                               cpu_architecture=ecs.CpuArchitecture.X86_64,
                                               operating_system_family=ecs.OperatingSystemFamily.LINUX))

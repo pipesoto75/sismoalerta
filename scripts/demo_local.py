@@ -64,7 +64,7 @@ v = next(iter(reales.values()))
 print(f"\n{'v':>3} {'t desde origen':>15} {'lat':>7} {'lon':>8} {'prof':>5} {'M':>4} {'est':>4} {'error km':>9}  cuenta Pereira")
 for d in v[:8] + ([v[-1]] if len(v) > 8 else []):
     tipo = " PRELIMINAR (1 estación)" if d.get("preliminar") else ""
-    print(f"{d['version']:>3} {d['declarado_en'] - real[0]:>14.1f}s {d['lat']:>7.2f} {d['lon']:>8.2f} {d['prof_km']:>5.0f} "
+    print(f"{d['version']:>3} {d['declarado_en'] - real[0]:>14.1f}s {d['lat']:>7.2f} {d['lon']:>8.2f} {d['prof_km'] if d['prof_km'] is not None else float('nan'):>5.0f} "
           f"{d['magnitud'] if d['magnitud'] else '-':>4} {d['n_estaciones']:>4} {err_km(d):>9.1f}  {d['segundos_hasta_onda_s']['Pereira']:>5.1f} s{tipo}")
 t_alerta = v[0]["declarado_en"]
 real_s = {c: real[0] + float(tiempo_s(real[3], float(distancia_grados(real[1], real[2], la, lo)))) for c, (la, lo) in CIUDADES.items()}

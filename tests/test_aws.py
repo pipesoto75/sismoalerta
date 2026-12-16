@@ -38,3 +38,23 @@ def test_servicio_publica_sismo(tmp_path):
     items = boto3.resource("dynamodb").Table("sismos").scan()["Items"]
     assert items and items[0]["oficial"] is False
     assert abs(float(publicado["lat"]) - 4.93) < 0.3 and abs(float(publicado["lon"]) + 76.17) < 0.3
+
+
+@mock_aws
+def test_publica_alerta_preliminar_sin_nan(tmp_path):
+    """La alerta preliminar no tiene profundidad (NaN): debe salir como JSON estricto y guardarse en DynamoDB."""
+    from sismoalerta.asociador import Sismo
+    os.environ["AWS_DEFAULT_REGION"] = "us-east-1"
+    boto3.client("kinesis").create_stream(StreamName="sa", ShardCount=1)
+    boto3.client("dynamodb").create_table(
+        TableName="sismos", BillingMode="PAY_PER_REQUEST",
+        KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}, {"AttributeName": "sk", "KeyType": "RANGE"}],
+        AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}, {"AttributeName": "sk", "AttributeType": "S"}])
+    est = S.red_sintetica(n=6, semilla=3); ruta = tmp_path / "est.csv"; E.guardar(ruta, est, {k: 1e9 for k in est})
+    srv = Servicio("sa", "default", "sismos", str(ruta), region="us-east-1", reloj=lambda: T0 + 20)
+    s = Sismo("sa-prueba-1", T0, 4.9, -76.3, float("nan"), 0.0, ["CM.PAL"], declarado_en=T0 + 15,
+              preliminar=True, cuenta_fija={"Pereira": T0 + 28.0})
+    srv.publicar(s, T0 + 20)
+    item = boto3.resource("dynamodb").Table("sismos").scan()["Items"][0]
+    assert item["preliminar"] is True and item["prof_km"] is None
+    assert float(item["segundos_hasta_onda_s"]["Pereira"]) == 8.0

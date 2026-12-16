@@ -111,3 +111,13 @@ def test_preliminar_espera_un_segundo_de_senal_aunque_haya_latencia():
                 assert s.detecciones[0].t_datos - s.detecciones[0].tiempo >= C.PRELIM_DATOS_S
                 return
     assert False, "no hubo alerta preliminar"
+
+
+def test_presupuesto_corto_no_retrasa_el_sismo(monkeypatch):
+    """Si la CPU es lenta y el presupuesto por ciclo se agota, el sismo que empieza debe evaluarse primero."""
+    from escenario_denso import escenario
+    from sismoalerta import config as C
+    monkeypatch.setattr(C, "PRESUPUESTO_CICLO_S", 0.005)
+    est, sen, T0d, sis = escenario(semilla=11)
+    hist = [h for h in simulacion.correr(est, sen, T0d, latencia_s=0.6) if not h["preliminar"]]
+    assert hist and hist[0]["declarado_en"] - sis[0] < 22 and not hist[0]["cancelado"]

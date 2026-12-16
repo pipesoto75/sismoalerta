@@ -8,7 +8,8 @@ Ruta rápida opcional: CONEXIONES (tabla DynamoDB de conexiones) y WS_ENDPOINT (
 Con ellas, el detector envía la alerta directo a los navegadores, sin pasar por EventBridge ni Lambda
 (ahorra ~0,3–0,6 s, incluido el arranque en frío de Lambda). EventBridge sigue recibiendo todo para los demás canales.
 """
-import json, logging, os, time
+import json
+import numpy as np, logging, os, time
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import boto3
@@ -18,6 +19,17 @@ from .asociador import Asociador
 from .formato import de_miniseed
 
 log = logging.getLogger("detector")
+
+
+def _sin_nan(x):
+    """Reemplaza NaN e infinitos por None en todo el mensaje (JSON estricto)."""
+    if isinstance(x, float):
+        return None if x != x or x in (float("inf"), float("-inf")) else x
+    if isinstance(x, dict):
+        return {k: _sin_nan(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_sin_nan(v) for v in x]
+    return x
 SONDEO_S = 0.2     # GetRecords admite 5 lecturas por segundo y por shard
 
 
@@ -75,6 +87,14 @@ class Servicio:
                 return 0
         return sum(self.pool.map(uno, self._ids_conexiones()))
 
+    def reloj_datos(self, ahora):
+        """Hasta dónde llegan los datos ya procesados: percentil 80 del fin de los paquetes recientes (robusto a una
+        estación con la hora adelantada o muy atrasada), nunca más adelante que el reloj."""
+        fines = [e.t_fin for e in self.det.estado.values() if e.t_fin is not None and ahora - e.t_fin < 60]
+        if not fines:
+            return ahora
+        return min(ahora, float(np.percentile(fines, 80)))
+
     def latido(self, ahora):
         """Cada 5 s: hora del servidor (para que el cliente corrija su reloj) y salud de la red."""
         if ahora - self.ultimo_latido < 5.0 or self.ws is None:
@@ -85,32 +105,60 @@ class Servicio:
                                           "latencia_datos_mediana_s": round(float(sorted(lat)[len(lat) // 2]), 2) if lat else None})
 
     def ciclo(self):
+        t_ini = time.time(); n_reg = 0
         nuevas = []
         for sh, it in list(self.iters.items()):
             r = self.kin.get_records(ShardIterator=it, Limit=1000)
             self.iters[sh] = r["NextShardIterator"]
             for rec in r["Records"]:
-                nuevas += self.procesar_registro(rec["Data"])
+                nuevas += self.procesar_registro(rec["Data"]); n_reg += 1
         ahora = self.reloj()
-        activas = [k for k, e in self.det.estado.items() if e.t_fin is not None and ahora - e.t_fin < 15]
-        cambios = self.asoc.agregar(nuevas, ahora, activas=activas)
+        t_datos = self.reloj_datos(ahora)
+        activas = [k for k, e in self.det.estado.items() if e.t_fin is not None and t_datos - e.t_fin < 15]
+        # El asociador razona con el tiempo de los DATOS, no con el del reloj: si el detector o la red se atrasan,
+        # con el reloj las estaciones "debieron" haber detectado una onda P cuyos datos aún no se procesan, y en la
+        # réplica del 16 de diciembre eso canceló el sismo real y descartó la alerta preliminar.
+        cambios = self.asoc.agregar(nuevas, t_datos, activas=activas)
         for s in cambios:
-            self.publicar(s.a_dict(), ahora)
+            self.publicar(s, ahora)
         self.latido(ahora)
+        dur = time.time() - t_ini
+        self._stats = getattr(self, "_stats", [0, 0.0, 0.0, time.time()])
+        st = self._stats; st[0] += n_reg; st[1] = max(st[1], dur); st[2] += dur
+        if time.time() - st[3] > 10:      # cada 10 s: carga del detector, para vigilar que no se atrase
+            log.warning("CARGA registros=%d ciclo_max=%.3fs ocupacion=%.0f%%", st[0], st[1], 100 * st[2] / (time.time() - st[3]))
+            self._stats = [0, 0.0, 0.0, time.time()]
+        for s in cambios:
+            log.warning("ALERTA id=%s v%d %s est=%d t_desde_origen=%.1fs", s.id, s.version,
+                        "PRELIMINAR" if s.preliminar else ("CANCELADA" if s.cancelado else "red"), len(s.estaciones), ahora - s.origen)
         return cambios[-1] if cambios else None
 
-    def publicar(self, sismo, ahora):
+    def publicar(self, s, ahora):
+        """Publica una versión del sismo. Cada canal falla por separado: un error en el catálogo o en EventBridge
+        no puede impedir que la alerta llegue a los navegadores (en la réplica del 16 de diciembre, la profundidad
+        NaN de la alerta preliminar rompió EventBridge y DynamoDB, y la alerta preliminar se perdió)."""
+        # la cuenta regresiva se calcula con el reloj real en el momento de publicar (no con el de los datos)
+        sismo = dict(s.a_dict(), declarado_en=ahora, segundos_hasta_onda_s=s.cuenta_regresiva(ahora))
         sismo = dict(sismo, latencia_desde_origen_s=round(ahora - sismo["origen"], 2), oficial=False,
                      aviso="Prototipo académico. La información oficial es la del SGC y la UNGRD.")
+        sismo = _sin_nan(sismo)
+        cuerpo = json.dumps(sismo, allow_nan=False)        # JSON estricto: los navegadores rechazan NaN
         # 1) ruta rápida: directo a los navegadores, en paralelo con todo lo demás
         self.pool.submit(self._difundir, {"tipo": "sismo", "ruta": "directa", **sismo})
-        # 2) EventBridge (otros canales y la Lambda de difusión como respaldo) y catálogo
-        self.ev.put_events(Entries=[dict(Source="sismoalerta.detector", DetailType="SismoDetectado",
-                                         Detail=json.dumps(sismo), EventBusName=self.bus)])
+        # 2) EventBridge (otros canales y la Lambda de difusión como respaldo)
+        try:
+            self.ev.put_events(Entries=[dict(Source="sismoalerta.detector", DetailType="SismoDetectado",
+                                             Detail=cuerpo, EventBusName=self.bus)])
+        except Exception:
+            log.exception("EventBridge falló para %s v%d", sismo["id"], sismo["version"])
+        # 3) catálogo en DynamoDB
         if self.ddb is not None:
-            item = json.loads(json.dumps(sismo), parse_float=Decimal)
-            item["pk"], item["sk"] = sismo["id"], f"v{sismo['version']:04d}"
-            self.ddb.put_item(Item=item)
+            try:
+                item = json.loads(cuerpo, parse_float=Decimal)
+                item["pk"], item["sk"] = sismo["id"], f"v{sismo['version']:04d}"
+                self.ddb.put_item(Item=item)
+            except Exception:
+                log.exception("DynamoDB falló para %s v%d", sismo["id"], sismo["version"])
         # métrica en formato EMF: CloudWatch la convierte en métrica sin llamadas extra
         print(json.dumps({"_aws": {"Timestamp": int(ahora * 1000), "CloudWatchMetrics": [{
             "Namespace": "SismoAlerta", "Dimensions": [[]],
