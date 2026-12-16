@@ -26,23 +26,28 @@ construye ese sistema en la nube.
 ## Resultado con los datos reales del 10 de agosto
 
 Réplica del sismo con **137 estaciones reales** (124 de la Red Sismológica Nacional del SGC y 13 de EarthScope), incluida
-la latencia de empaquetado y transmisión (3,8 s) y la de procesamiento en la nube (0,9 s):
+la latencia de empaquetado y transmisión de las estaciones (3,8 s) y la de procesamiento en la nube (0,9 s):
 
 | Métrica | Resultado |
 |---|---|
-| Primera alerta | **21,7 s** después del origen, con 12 estaciones |
-| Error de la primera localización | 11 km frente al USGS (≈ 3 km frente al epicentro del SGC) |
+| Alerta preliminar (CM.PAL, 1 estación: Pd y τc) | **18,7 s** después del origen |
+| Confirmación de la red | 21,7 s, 12 estaciones, 11 km de error |
 | Falsas alarmas | **0** en toda la ventana de 6 minutos |
-| Estaciones asociadas al final | 114 |
 | Magnitud estimada | 6,2 → 6,5 (real 7,4; ver [limitaciones](docs/algoritmos.md#limitaciones)) |
 
-**Segundos de aviso antes de la llegada de la onda S:**
+**Segundos de aviso REAL antes de la onda S** (llegada verdadera de la onda S menos el momento de la alerta):
 
-| Pereira | Armenia | Manizales | Medellín | Cali | Bogotá |
-|:-:|:-:|:-:|:-:|:-:|:-:|
-| **7,1** | 9,1 | 9,9 | 23,6 | 24,9 | 40,7 |
+| Escenario | Latencia | Pereira | Armenia | Manizales | Medellín | Cali | Bogotá |
+|---|--:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Estaciones actuales | 4,7 s | **10,0** | 11,4 | 13,2 | 28,7 | 26,4 | 43,4 |
+| Paquetes de 1 s | 2,3 s | **12,4** | 13,8 | 15,6 | 31,1 | 28,8 | 45,8 |
+| Óptimo | 1,3 s | **13,4** | 14,8 | 16,6 | 32,1 | 29,8 | 46,8 |
 
-Detalles, metodología y la historia de cómo se eliminaron las falsas alarmas en [docs/resultados.md](docs/resultados.md).
+El techo físico para Pereira es de 14,8 s: la onda P tarda 13,9 s en subir desde 116 km de profundidad hasta la estación
+más cercana. La cuenta regresiva que ve el público es conservadora (5,7 s en Pereira frente a 10,0 s reales) para nunca
+prometer más tiempo del que hay.
+
+Detalles y la historia de cómo se llegó aquí en [docs/resultados.md](docs/resultados.md) y [docs/optimizacion.md](docs/optimizacion.md).
 
 ## Arquitectura
 
@@ -109,6 +114,7 @@ sismoalerta/
 | [Algoritmos](docs/algoritmos.md) | Detección, asociación, localización, magnitud y limitaciones |
 | [Resultados](docs/resultados.md) | Validación sintética y con el sismo real; lecciones aprendidas |
 | [Latencia](docs/latencia.md) | Presupuesto por etapa y su efecto en los segundos de aviso |
+| [Optimización](docs/optimizacion.md) | Localización evolutiva, ruta rápida, reloj sincronizado y escenarios de latencia |
 | [Costos](docs/costos.md) | Modelo de consumo y costo por escenario |
 | [Datos](docs/datos.md) | Fuentes, formatos, licencias y créditos |
 | [Despliegue en AWS](docs/despliegue-aws.md) | Cuenta, seguridad, infraestructura y operación |
@@ -124,8 +130,8 @@ sismoalerta/
 | Servicio de detección (Kinesis → EventBridge/DynamoDB) | ✅ Probado con AWS simulado |
 | Descarga de registros reales | ✅ Probado (SGC y EarthScope) |
 | Ingesta SeedLink y modo réplica en Kinesis | 🟡 Escrito, pendiente de prueba en AWS |
-| Infraestructura como código (CDK) | 🔲 En construcción |
-| WebSocket, app en Amplify y sirena con IoT Core | 🔲 En construcción |
+| Infraestructura como código (CDK) y WebSocket | 🟡 Escrita, en despliegue |
+| App en Amplify y sirena con IoT Core | 🔲 En construcción |
 
 ## Créditos de datos
 

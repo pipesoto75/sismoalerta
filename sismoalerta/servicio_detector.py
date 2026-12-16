@@ -4,8 +4,12 @@ Lee todos los shards de Kinesis, mantiene el estado del detector en memoria y, c
 asocia un sismo, publica en EventBridge y lo registra en DynamoDB.
 
 Variables de entorno: STREAM, BUS (EventBridge), TABLA (DynamoDB), ESTACIONES (CSV), AWS_REGION.
+Ruta rápida opcional: CONEXIONES (tabla DynamoDB de conexiones) y WS_ENDPOINT (URL de gestión del WebSocket).
+Con ellas, el detector envía la alerta directo a los navegadores, sin pasar por EventBridge ni Lambda
+(ahorra ~0,3–0,6 s, incluido el arranque en frío de Lambda). EventBridge sigue recibiendo todo para los demás canales.
 """
 import json, logging, os, time
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import boto3
 from . import estaciones as E
@@ -26,6 +30,12 @@ class Servicio:
         coords, self.sens = E.cargar(ruta_estaciones)
         self.det, self.asoc = Detector(coords), Asociador(coords)
         self.iters = {}
+        self.pool = ThreadPoolExecutor(max_workers=64)
+        self.conexiones, self.ws, self._ids, self._ids_t = None, None, [], 0.0
+        if os.environ.get("CONEXIONES") and os.environ.get("WS_ENDPOINT"):
+            self.conexiones = boto3.resource("dynamodb", region_name=region).Table(os.environ["CONEXIONES"])
+            self.ws = boto3.client("apigatewaymanagementapi", endpoint_url=os.environ["WS_ENDPOINT"], region_name=region)
+        self.ultimo_latido = 0.0
 
     def _iniciar_iteradores(self, tipo="LATEST"):
         for sh in self.kin.list_shards(StreamName=self.stream)["Shards"]:
@@ -40,6 +50,40 @@ class Servicio:
             nuevas += self.det.procesar(id_est, t0, fs, cuentas / self.sens[id_est])
         return nuevas
 
+    # ---------- ruta rápida al WebSocket
+    def _ids_conexiones(self):
+        if self.conexiones is None:
+            return []
+        if time.time() - self._ids_t > 5.0:          # caché de 5 s: no consultar DynamoDB en plena alerta
+            ids, kw = [], {"ProjectionExpression": "id"}
+            while True:
+                r = self.conexiones.scan(**kw); ids += [i["id"] for i in r["Items"]]
+                if "LastEvaluatedKey" not in r: break
+                kw["ExclusiveStartKey"] = r["LastEvaluatedKey"]
+            self._ids, self._ids_t = ids, time.time()
+        return self._ids
+
+    def _difundir(self, msg: dict):
+        if self.ws is None:
+            return 0
+        datos = json.dumps(msg).encode()
+
+        def uno(cid):
+            try:
+                self.ws.post_to_connection(ConnectionId=cid, Data=datos); return 1
+            except Exception:
+                return 0
+        return sum(self.pool.map(uno, self._ids_conexiones()))
+
+    def latido(self, ahora):
+        """Cada 5 s: hora del servidor (para que el cliente corrija su reloj) y salud de la red."""
+        if ahora - self.ultimo_latido < 5.0 or self.ws is None:
+            return
+        self.ultimo_latido = ahora
+        lat = [ahora - e.t_fin for e in self.det.estado.values() if e.t_fin is not None and ahora - e.t_fin < 60]
+        self.pool.submit(self._difundir, {"tipo": "latido", "hora_servidor": ahora, "estaciones_activas": len(lat),
+                                          "latencia_datos_mediana_s": round(float(sorted(lat)[len(lat) // 2]), 2) if lat else None})
+
     def ciclo(self):
         nuevas = []
         for sh, it in list(self.iters.items()):
@@ -52,11 +96,15 @@ class Servicio:
         cambios = self.asoc.agregar(nuevas, ahora, activas=activas)
         for s in cambios:
             self.publicar(s.a_dict(), ahora)
+        self.latido(ahora)
         return cambios[-1] if cambios else None
 
     def publicar(self, sismo, ahora):
         sismo = dict(sismo, latencia_desde_origen_s=round(ahora - sismo["origen"], 2), oficial=False,
                      aviso="Prototipo académico. La información oficial es la del SGC y la UNGRD.")
+        # 1) ruta rápida: directo a los navegadores, en paralelo con todo lo demás
+        self.pool.submit(self._difundir, {"tipo": "sismo", "ruta": "directa", **sismo})
+        # 2) EventBridge (otros canales y la Lambda de difusión como respaldo) y catálogo
         self.ev.put_events(Entries=[dict(Source="sismoalerta.detector", DetailType="SismoDetectado",
                                          Detail=json.dumps(sismo), EventBusName=self.bus)])
         if self.ddb is not None:
@@ -72,8 +120,20 @@ class Servicio:
 
     def correr(self, tipo="LATEST"):
         self._iniciar_iteradores(tipo)
+        errores = 0
         while True:
-            t = time.time(); self.ciclo()
+            t = time.time()
+            try:
+                self.ciclo(); errores = 0
+            except Exception:
+                # robustez: un error puntual (red, iterador vencido) no debe tumbar el detector
+                errores += 1
+                log.exception("error en el ciclo (%d seguidos)", errores)
+                if errores >= 3:
+                    self._iniciar_iteradores("LATEST")
+                if errores >= 20:
+                    raise                      # ECS reinicia la tarea
+                time.sleep(min(2.0, 0.2 * errores))
             time.sleep(max(0.0, SONDEO_S - (time.time() - t)))
 
 

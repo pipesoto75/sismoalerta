@@ -7,7 +7,8 @@ import argparse, json, os, sys
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sismoalerta import simulacion, sintetico as S, estaciones as E
-from sismoalerta.tiempos import distancia_grados
+from sismoalerta.tiempos import distancia_grados, tiempo_s
+from sismoalerta.config import CIUDADES
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--datos"); ap.add_argument("--latencia", type=float, default=0.9, help="latencia de nube (s)")
@@ -56,13 +57,21 @@ print(f"\nSismos declarados: {len(eventos)}  (coinciden con el real: {len(reales
 for k, v in falsas.items():
     d = v[0]; c = v[-1]
     extra = f", cancelada a los {c['declarado_en'] - real[0]:.1f} s" if c.get("cancelado") else ""
-    print(f"  FALSA ALARMA {k}: t = {d['declarado_en'] - real[0]:.1f} s, {d['lat']:.2f}, {d['lon']:.2f}, {d['n_estaciones']} estaciones{extra}")
+    print(f"  FALSA ALARMA {k}: t = {d['declarado_en'] - real[0]:.1f} s, {d['lat']:.2f}, {d['lon']:.2f}, {d['n_estaciones']} estaciones {d.get('estaciones', '')}{extra}")
 if not reales:
     print("El sismo real no fue declarado."); sys.exit(1)
 v = next(iter(reales.values()))
-print(f"\n{'v':>3} {'t desde origen':>15} {'lat':>7} {'lon':>8} {'prof':>5} {'M':>4} {'est':>4} {'error km':>9}  aviso Pereira")
+print(f"\n{'v':>3} {'t desde origen':>15} {'lat':>7} {'lon':>8} {'prof':>5} {'M':>4} {'est':>4} {'error km':>9}  cuenta Pereira")
 for d in v[:8] + ([v[-1]] if len(v) > 8 else []):
+    tipo = " PRELIMINAR (1 estación)" if d.get("preliminar") else ""
     print(f"{d['version']:>3} {d['declarado_en'] - real[0]:>14.1f}s {d['lat']:>7.2f} {d['lon']:>8.2f} {d['prof_km']:>5.0f} "
-          f"{d['magnitud'] if d['magnitud'] else '-':>4} {d['n_estaciones']:>4} {err_km(d):>9.1f}  {d['segundos_hasta_onda_s']['Pereira']:>5.1f} s")
-print("\nPrimera alerta - segundos antes de la onda S:", v[0]["segundos_hasta_onda_s"])
+          f"{d['magnitud'] if d['magnitud'] else '-':>4} {d['n_estaciones']:>4} {err_km(d):>9.1f}  {d['segundos_hasta_onda_s']['Pereira']:>5.1f} s{tipo}")
+t_alerta = v[0]["declarado_en"]
+real_s = {c: real[0] + float(tiempo_s(real[3], float(distancia_grados(real[1], real[2], la, lo)))) for c, (la, lo) in CIUDADES.items()}
+print("\nPrimera alerta a los %.1f s del origen." % (t_alerta - real[0]))
+print(f"{'Ciudad':<11}{'aviso REAL':>11}{'cuenta mostrada':>17}")
+for c in CIUDADES:
+    print(f"{c:<11}{real_s[c] - t_alerta:>10.1f}s{v[0]['segundos_hasta_onda_s'][c]:>16.1f}s")
+print("aviso REAL = llegada verdadera de la onda S (hipocentro de referencia) - momento de la alerta.")
+print("cuenta mostrada = lo que vería la gente; es conservadora: nunca debería ser mayor que el aviso real.")
 print(f"Magnitud de referencia: {real[4]}")

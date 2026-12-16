@@ -91,3 +91,23 @@ def test_red_densa_con_ruido_impulsivo_sin_falsas_alarmas():
     falsas = [v for v in eventos.values() if v not in reales and not v[-1]["cancelado"]]
     assert len(reales) == 1 and not falsas
     assert reales[0][0]["declarado_en"] - sis[0] < 22
+
+
+def test_preliminar_espera_un_segundo_de_senal_aunque_haya_latencia():
+    """Con mucha latencia, la alerta preliminar no puede salir antes de tener 1 s de señal tras la onda P."""
+    from sismoalerta.detector import Detector
+    from sismoalerta.asociador import Asociador
+    from sismoalerta import config as C
+    from sismoalerta.tiempos import tiempo_p, distancia_grados as dg
+    est = {"SY.CERCA": (4.93, -76.17)}
+    sis = (T0 + 40.0, 4.93, -76.17, 20.0, 7.0)
+    x = S.senal(est["SY.CERCA"], sis, T0, 80.0)
+    det, asoc = Detector(est), Asociador(est)
+    tp = sis[0] + float(tiempo_p(20.0, 0.0))
+    for i in range(0, x.size, 100):
+        t0 = T0 + i / 100
+        for s in asoc.agregar(det.procesar("SY.CERCA", t0, 100.0, x[i:i + 100]), t0 + 1.0 + 5.0, activas=est):
+            if s.preliminar:
+                assert s.detecciones[0].t_datos - s.detecciones[0].tiempo >= C.PRELIM_DATOS_S
+                return
+    assert False, "no hubo alerta preliminar"

@@ -31,26 +31,44 @@ class Sismo:
     declarado_en: float = 0.0       # tiempo (de los datos) en que se declaró o actualizó
     version: int = 1
     cancelado: bool = False
+    preliminar: bool = False
+    cuenta_fija: dict | None = None
+    prof_posibles: list = field(default_factory=list)
     detecciones: list = field(default_factory=list, repr=False)
 
     def cuenta_regresiva(self, ahora: float | None = None):
+        """Segundos hasta la onda S en cada ciudad, con un margen de seguridad de 1 s + 2 × RMS.
+        (Se probó usar la profundidad más desfavorable: con datos reales la cuenta quedaba inútil, siempre negativa.)"""
         ahora = self.declarado_en if ahora is None else ahora
+        if self.cuenta_fija is not None:                 # alerta preliminar: calculada al crearla
+            return {c: round(float(t - ahora), 1) for c, t in self.cuenta_fija.items()}
+        # con menos de 8 estaciones la profundidad está mal resuelta: se usa la más desfavorable entre las que
+        # explican casi igual de bien las detecciones (RMS ≤ mejor + 0,15 s)
+        profs = (self.prof_posibles or [self.prof]) if len(self.estaciones) < 8 else [self.prof]
+        margen = C.MARGEN_CUENTA_S + 2.0 * self.rms      # error de localización y del tiempo de origen
         out = {}
         for c, (la, lo) in C.CIUDADES.items():
             d = float(distancia_grados(self.lat, self.lon, la, lo))
-            out[c] = round(float(self.origen + float(tiempo_s(self.prof, d)) - ahora), 1)
+            ts = min(float(tiempo_s(z, d)) for z in profs)
+            out[c] = round(float(self.origen + ts - ahora - margen), 1)
         return out
 
     def a_dict(self):
         return dict(id=self.id, version=self.version, origen=self.origen, lat=round(self.lat, 3),
-                    lon=round(self.lon, 3), prof_km=self.prof, rms_s=round(self.rms, 2),
+                    lon=round(self.lon, 3), prof_km=self.prof, prof_posibles_km=self.prof_posibles, rms_s=round(self.rms, 2),
                     magnitud=None if self.magnitud is None else round(self.magnitud, 1), cancelado=self.cancelado,
-                    n_estaciones=len(self.estaciones), declarado_en=self.declarado_en,
+                    preliminar=self.preliminar,
+                    n_estaciones=len(self.estaciones), estaciones=self.estaciones[:5], declarado_en=self.declarado_en,
                     segundos_hasta_onda_s=self.cuenta_regresiva())
 
 
-def _buscar(lats, lons, tobs, glat, glon, iprof):
+def _buscar(lats, lons, tobs, glat, glon, iprof, sil=None):
+    """sil = (lats, lons, limite): estaciones activas que aún NO detectan. Si en un punto de la malla su onda P
+    teórica ya debió llegar antes de `limite`, ese punto se penaliza (localización evolutiva, Satriano et al. 2008)."""
     dist = distancia_grados(glat[:, None], glon[:, None], lats[None, :], lons[None, :])   # (malla, estaciones)
+    dsil = None
+    if sil is not None and len(sil[0]):
+        dsil = distancia_grados(glat[:, None], glon[:, None], sil[0][None, :], sil[1][None, :])
     mejor = None
     for ip in iprof:
         tt = np.interp(dist, _D, _TP[ip])
@@ -58,9 +76,13 @@ def _buscar(lats, lons, tobs, glat, glon, iprof):
         t0 = np.median(res0, axis=1)
         res = res0 - t0[:, None]
         rms = np.sqrt(np.mean(res ** 2, axis=1))
-        i = int(np.argmin(rms))
-        if mejor is None or rms[i] < mejor[4]:
-            mejor = (float(glat[i]), float(glon[i]), float(_Z[ip]), float(t0[i]), float(rms[i]), res[i])
+        costo = rms
+        if dsil is not None:
+            llegada = t0[:, None] + np.interp(dsil, _D, _TP[ip])
+            costo = rms + PENALIZACION_S * np.sum(llegada < sil[2], axis=1)
+        i = int(np.argmin(costo))
+        if mejor is None or costo[i] < mejor[6]:
+            mejor = (float(glat[i]), float(glon[i]), float(_Z[ip]), float(t0[i]), float(rms[i]), res[i], float(costo[i]))
     return mejor
 
 
@@ -70,20 +92,47 @@ def _malla(lat0, lon0, radio, paso):
     return g[0].ravel(), g[1].ravel()
 
 
-def localizar(detecciones):
-    """Búsqueda en dos pasos alrededor de la primera estación que detectó (el epicentro suele estar cerca):
-    malla gruesa de 0,25° en ±3,5° y luego malla fina de 0,05° en ±0,5° alrededor del mejor punto.
-    Devuelve (lat, lon, prof, origen, rms, residuos)."""
+PENALIZACION_S = 1.0
+
+
+def localizar(detecciones, silenciosas=None, ahora=None):
+    """Búsqueda en dos pasos alrededor de la primera estación que detectó: malla gruesa de 0,25° en ±3,5° y fina de
+    0,05° en ±0,5°. Con `silenciosas` [(lat, lon), ...] y `ahora`, usa también las estaciones que todavía no detectan.
+    Devuelve (lat, lon, prof, origen, rms, residuos, violaciones)."""
     lats = np.array([d.lat for d in detecciones]); lons = np.array([d.lon for d in detecciones])
     tobs = np.array([d.tiempo for d in detecciones]); tref = tobs.min(); tobs = tobs - tref
+    sil = None
     k = int(np.argmin(tobs))
+    if silenciosas and ahora is not None:
+        s = np.array(silenciosas, dtype=float)
+        # solo las 25 estaciones silenciosas más cercanas a la primera detección: son las que acotan la zona
+        ds = distancia_grados(lats[k], lons[k], s[:, 0], s[:, 1])
+        s = s[np.argsort(ds)[:25]]
+        sil = (s[:, 0], s[:, 1], ahora - tref - C.MARGEN_LLEGADA_S)
     glat, glon = _malla(lats[k], lons[k], 3.5, 0.25)
-    la, lo, z, t0, rms, res = _buscar(lats, lons, tobs, glat, glon, IPROF)
+    la, lo, z, t0, rms, res, costo = _buscar(lats, lons, tobs, glat, glon, IPROF, sil)
     glat, glon = _malla(la, lo, 0.5, 0.05)
     ipz = int(np.argmin(np.abs(_Z - z)))
     vecinas = sorted({max(ipz - 1, 0), ipz, min(ipz + 1, len(_Z) - 1)})
-    la, lo, z, t0, rms, res = _buscar(lats, lons, tobs, glat, glon, vecinas)
-    return la, lo, z, t0 + tref, rms, res
+    la, lo, z, t0, rms, res, costo = _buscar(lats, lons, tobs, glat, glon, vecinas, sil)
+    viol = int(round((costo - rms) / PENALIZACION_S)) if sil is not None else 0
+    return la, lo, z, t0 + tref, rms, res, viol
+
+
+def profundidades_posibles(detecciones, lat, lon, margen=None):
+    """Profundidades que explican las detecciones casi igual de bien que la mejor (RMS ≤ mejor + margen).
+    Con pocas estaciones cercanas la profundidad queda mal resuelta; esto mide esa incertidumbre."""
+    lats = np.array([d.lat for d in detecciones]); lons = np.array([d.lon for d in detecciones])
+    tobs = np.array([d.tiempo for d in detecciones])
+    dist = distancia_grados(lat, lon, lats, lons)
+    rms = []
+    for ip in range(len(_Z)):
+        r = tobs - np.interp(dist, _D, _TP[ip]); r = r - np.median(r)
+        rms.append(float(np.sqrt(np.mean(r ** 2))))
+    mejor = min(rms)
+    if margen is None:   # con pocas estaciones la profundidad está peor resuelta: se acepta un rango más amplio
+        margen = 0.15 if len(detecciones) >= 8 else 0.5
+    return [float(_Z[i]) for i, x in enumerate(rms) if x <= mejor + margen]
 
 
 class Asociador:
@@ -135,25 +184,97 @@ class Asociador:
         salida = []
         salida_c = self.revisar_cancelaciones(ahora)
         for s in self.sismos:
-            if s.cancelado:
+            if s.cancelado or s.preliminar:
                 continue
             if self._ampliar(s, ahora) or any(id(d) in cambios for d in s.detecciones):
                 self._actualizar_magnitud(s); s.version += 1; s.declarado_en = ahora
                 salida.append(s)
         self._marcar_explicadas()
-        nuevo = self._intentar_declarar(ahora)
+        nuevo = self._intentar_declarar(ahora, cambios)
         if nuevo is not None:
+            pre = [s for s in self.sismos if s.preliminar and not s.cancelado and s is not nuevo and
+                   float(distancia_grados(s.lat, s.lon, nuevo.lat, nuevo.lon)) * 111.19 < C.PRELIM_RADIO_KM]
+            if pre:      # la red confirma la alerta preliminar: misma alerta, nueva versión
+                nuevo.id, nuevo.version = pre[0].id, pre[0].version + 1
+                self.sismos = [s for s in self.sismos if s is not pre[0]]
             salida.append(nuevo)
+        else:
+            pre = self._intentar_preliminar(ahora)
+            if pre is not None:
+                salida.append(pre)
+        for s in self.sismos:
+            if s.preliminar and not s.cancelado and ahora - s.declarado_en > C.PRELIM_CONFIRMAR_S:
+                s.cancelado = True; s.version += 1; s.declarado_en = ahora
+                salida.append(s)
         return salida_c + salida
 
+    def _intentar_preliminar(self, ahora):
+        """Alerta preliminar de una sola estación: P muy fuerte (Pd grande y de baja frecuencia) en una estación sin
+        sismo activo cerca. El epicentro se supone bajo la estación y, como la profundidad es desconocida, la cuenta
+        regresiva usa la profundidad que da la llegada MÁS TEMPRANA de la onda S en cada ciudad."""
+        for d in self.detecciones:
+            # se decide con los segundos de señal REALMENTE recibidos después de la P, no con el reloj (que incluye latencia)
+            if (d.pd < C.PRELIM_PD_M or d.razon < C.PRELIM_RAZON or d.t_datos - d.tiempo < C.PRELIM_DATOS_S
+                    or not (C.PRELIM_TAUC[0] <= d.tau_c <= C.PRELIM_TAUC[1])
+                    or ahora - d.tiempo > C.PRELIM_CONFIRMAR_S or id(d) in self._usadas()
+                    or any(d in s.detecciones for s in self.sismos)):
+                continue
+            if any(float(distancia_grados(s.lat, s.lon, d.lat, d.lon)) * 111.19 < 300 for s in self.sismos if not s.cancelado):
+                continue
+            cuenta = {}
+            for c, (la, lo) in C.CIUDADES.items():
+                dc = float(distancia_grados(d.lat, d.lon, la, lo))
+                # margen extra de 1 s: el disparo del STA/LTA ocurre un poco después de la llegada real de la P
+                cuenta[c] = min(d.tiempo - float(tiempo_p(z, 0.0)) + float(tiempo_s(z, dc)) for z in _Z) - C.MARGEN_CUENTA_S - 1.0 - 0.03 * float(tiempo_s(50.0, dc))
+            self.contador += 1
+            s = Sismo(f"sa-{int(d.tiempo)}-{self.contador}", d.tiempo, d.lat, d.lon, float("nan"), 0.0, [d.estacion],
+                      declarado_en=ahora, detecciones=[d], preliminar=True, cuenta_fija=cuenta)
+            s.magnitud = None
+            self.sismos.append(s)
+            return s
+        return None
+
+    def _silenciosas(self, cand):
+        """Estaciones activas sin ninguna detección desde 30 s antes de la primera detección candidata."""
+        if not self.coords:
+            return None
+        t_min = min(d.tiempo for d in cand) - 30.0
+        con = {d.estacion for d in self.detecciones if d.tiempo >= t_min}
+        return [self.coords[e] for e in self.activas if e in self.coords and e not in con]
+
+    def _violaciones(self, lat, lon, prof, t0, ahora, sil, tolerancia=0.4):
+        """Veto tolerante con las estaciones silenciosas: algunas estaciones activas no detectan una onda P débil
+        (acelerógrafos, ruido alto), así que solo se rechaza si MÁS del 40 % de las silenciosas cercanas a las que la P
+        ya debió llegar con 3 s de margen siguen sin detectar (20 % si el candidato tiene 5 detecciones o menos,
+        porque las falsas alarmas suelen nacer de pocas detecciones). Con datos reales del 10 de agosto, exigir que TODAS
+        detectaran deformaba la localización."""
+        if not sil:
+            return False
+        s = np.array(sil, dtype=float)
+        d = distancia_grados(lat, lon, s[:, 0], s[:, 1])
+        cerca = d * 111.19 <= C.RADIO_DENSIDAD_KM
+        if not cerca.any():
+            return False
+        llegada = t0 + np.array([float(tiempo_p(prof, x)) for x in d[cerca]])
+        debieron = llegada < ahora - 3.0
+        return bool(debieron.sum() >= 2 and debieron.mean() > tolerancia)
+
+    def _zona_densa(self, lat, lon, sil):
+        if not sil:
+            return False
+        s = np.array(sil, dtype=float)
+        cerca = distancia_grados(lat, lon, s[:, 0], s[:, 1]) * 111.19 <= C.RADIO_DENSIDAD_KM
+        return int(cerca.sum()) >= C.MIN_SILENCIOSAS_CERCA
+
     def _usadas(self):
-        return {id(d) for s in self.sismos for d in s.detecciones} | self.explicadas
+        # las alertas preliminares no "consumen" su detección: la confirmación de la red debe poder usarla
+        return {id(d) for s in self.sismos if not s.preliminar for d in s.detecciones} | self.explicadas
 
     def _marcar_explicadas(self):
         """Una estación ya asociada a un sismo no puede aportar detecciones nuevas (su onda S, réplicas
         del mismo tren de ondas) a otro sismo durante los 120 s siguientes a su onda P."""
         for s in self.sismos:
-            if s.cancelado:
+            if s.cancelado or s.preliminar:
                 continue
             ventana = {d.estacion: d.tiempo for d in s.detecciones}
             fuerte = len(s.detecciones) >= 15
@@ -207,7 +328,7 @@ class Asociador:
         ms = self._mags(lat, lon, prof, cand)
         return len(ms) < 3 or float(np.std(ms)) <= C.DISPERSION_MAG_MAX
 
-    def _intentar_declarar(self, ahora):
+    def _intentar_declarar(self, ahora, cambios=None):
         usadas = self._usadas()
         libres = sorted([d for d in self.detecciones if id(d) not in usadas and ahora - d.tiempo < C.VENTANA_ASOC_S],
                         key=lambda d: d.tiempo)
@@ -222,12 +343,17 @@ class Asociador:
             firma = frozenset(id(d) for d in cand)
             if len(cand) < C.MIN_ESTACIONES or firma in self.descartados:
                 continue
+            # con el paso del tiempo un candidato solo se vuelve más difícil de aceptar (más estaciones silenciosas
+            # "debieron" detectar), así que solo vale la pena evaluar conjuntos que incluyen detecciones nuevas
+            if cambios is not None and not any(id(d) in cambios for d in cand):
+                continue
             while len(cand) >= C.MIN_ESTACIONES:
-                lat, lon, prof, t0, rms, res = localizar(cand)
+                lat, lon, prof, t0, rms, res, _ = localizar(cand)
                 if rms <= C.RESIDUO_MAX_S and self._coherente(lat, lon, prof, t0, ahora, cand):
                     self.contador += 1
                     s = Sismo(f"sa-{int(t0)}-{self.contador}", t0, lat, lon, prof, rms,
                               [d.estacion for d in cand], declarado_en=ahora, detecciones=list(cand))
+                    s.prof_posibles = profundidades_posibles(cand, lat, lon)
                     self._actualizar_magnitud(s)
                     self.sismos.append(s)
                     return s
@@ -255,23 +381,24 @@ class Asociador:
         if not nuevas:
             return False
         prueba = s.detecciones + nuevas
-        la, lo, z, t0, rms, res = localizar(prueba)
+        la, lo, z, t0, rms, res, _ = localizar(prueba)
         if rms > C.RESIDUO_MAX_S * 1.5:
             # las nuevas no encajan bien: se aceptan solo las de residuo pequeño con la solución actual
             nuevas = [d for d, r in zip(prueba[len(s.detecciones):], res[len(s.detecciones):]) if abs(r) < 1.0]
             if not nuevas:
                 return False
             prueba = s.detecciones + nuevas
-            la, lo, z, t0, rms, res = localizar(prueba)
+            la, lo, z, t0, rms, res, _ = localizar(prueba)
         s.detecciones = prueba; s.estaciones += [d.estacion for d in nuevas]
         s.lat, s.lon, s.prof, s.origen, s.rms = la, lo, z, t0, rms
+        s.prof_posibles = profundidades_posibles(s.detecciones, la, lo)
         return True
 
     def revisar_cancelaciones(self, ahora):
         """Cancela sismos cuyas estaciones vecinas siguen sin disparar cuando la onda P ya debió llegarles."""
         canceladas = []
         for s in list(self.sismos):
-            if ahora - s.declarado_en < 0 or s.cancelado:
+            if ahora - s.declarado_en < 0 or s.cancelado or s.preliminar:
                 continue
             f = self._fraccion_disparadas(s.lat, s.lon, s.prof, s.origen, ahora, s.detecciones)
             if f < C.FRACCION_MIN * 0.75:

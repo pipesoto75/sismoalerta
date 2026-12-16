@@ -1,0 +1,99 @@
+"""Infraestructura de SismoAlerta para la demo (ruta crítica).
+
+Kinesis -> detector en ECS Fargate -> EventBridge -> Lambda de difusión -> API Gateway WebSocket.
+DynamoDB guarda el catálogo de sismos y las conexiones WebSocket.
+
+Sin NAT Gateway (cuesta ~32 USD/mes): la tarea de Fargate corre en subred pública con IP pública.
+"""
+import os
+from aws_cdk import (Stack, Duration, RemovalPolicy, CfnOutput,
+                     aws_kinesis as kinesis, aws_dynamodb as ddb, aws_events as events,
+                     aws_events_targets as targets, aws_ec2 as ec2, aws_ecs as ecs, aws_logs as logs,
+                     aws_lambda as lambda_, aws_apigatewayv2 as apigw, aws_apigatewayv2_integrations as integ,
+                     aws_iam as iam)
+from aws_cdk.aws_ecr_assets import Platform
+from constructs import Construct
+
+RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+LAMBDAS = os.path.join(os.path.dirname(__file__), "lambdas")
+
+
+class SismoAlertaStack(Stack):
+    def __init__(self, scope: Construct, cid: str, **kw):
+        super().__init__(scope, cid, **kw)
+
+        # ---------- datos
+        stream = kinesis.Stream(self, "Senales", stream_name="sismoalerta", shard_count=1,
+                                stream_mode=kinesis.StreamMode.PROVISIONED, retention_period=Duration.hours(24))
+        sismos = ddb.Table(self, "Sismos", table_name="sismoalerta-sismos",
+                           partition_key=ddb.Attribute(name="pk", type=ddb.AttributeType.STRING),
+                           sort_key=ddb.Attribute(name="sk", type=ddb.AttributeType.STRING),
+                           billing_mode=ddb.BillingMode.PAY_PER_REQUEST, removal_policy=RemovalPolicy.DESTROY)
+        conexiones = ddb.Table(self, "Conexiones", table_name="sismoalerta-conexiones",
+                               partition_key=ddb.Attribute(name="id", type=ddb.AttributeType.STRING),
+                               billing_mode=ddb.BillingMode.PAY_PER_REQUEST, time_to_live_attribute="expira",
+                               removal_policy=RemovalPolicy.DESTROY)
+        bus = events.EventBus(self, "Bus", event_bus_name="sismoalerta")
+
+        # ---------- detector en Fargate
+        vpc = ec2.Vpc(self, "Red", max_azs=2, nat_gateways=0,
+                      subnet_configuration=[ec2.SubnetConfiguration(name="publica", subnet_type=ec2.SubnetType.PUBLIC)])
+        cluster = ecs.Cluster(self, "Cluster", vpc=vpc, cluster_name="sismoalerta")
+        tarea = ecs.FargateTaskDefinition(self, "TareaDetector", cpu=512, memory_limit_mib=1024,
+                                          runtime_platform=ecs.RuntimePlatform(
+                                              cpu_architecture=ecs.CpuArchitecture.X86_64,
+                                              operating_system_family=ecs.OperatingSystemFamily.LINUX))
+        contenedor = tarea.add_container("detector",
+                            image=ecs.ContainerImage.from_asset(RAIZ, platform=Platform.LINUX_AMD64,
+                                                               exclude=["infra", ".git", ".venv", "docs", "tests", "web", "datos/10ago"]),
+                            command=["python", "-m", "sismoalerta.servicio_detector"],
+                            environment={"STREAM": stream.stream_name, "BUS": bus.event_bus_name,
+                                         "TABLA": sismos.table_name, "ESTACIONES": "datos/estaciones.csv",
+                                         "AWS_REGION": self.region},
+                            logging=ecs.LogDrivers.aws_logs(stream_prefix="detector",
+                                                            log_retention=logs.RetentionDays.ONE_WEEK))
+        stream.grant_read(tarea.task_role)
+        bus.grant_put_events_to(tarea.task_role)
+        sismos.grant_write_data(tarea.task_role)
+        ecs.FargateService(self, "Detector", cluster=cluster, task_definition=tarea, desired_count=1,
+                           assign_public_ip=True, service_name="detector",
+                           vpc_subnets=ec2.SubnetSelection(subnet_type=ec2.SubnetType.PUBLIC),
+                           min_healthy_percent=0, circuit_breaker=ecs.DeploymentCircuitBreaker(rollback=True))
+
+        # ---------- WebSocket
+        def fn(nombre, archivo, env):
+            return lambda_.Function(self, nombre, runtime=lambda_.Runtime.PYTHON_3_12,
+                                    architecture=lambda_.Architecture.ARM_64, handler=f"{archivo}.handler",
+                                    code=lambda_.Code.from_asset(LAMBDAS), timeout=Duration.seconds(10),
+                                    memory_size=256, environment=env,
+                                    log_retention=logs.RetentionDays.ONE_WEEK)
+        env = {"CONEXIONES": conexiones.table_name}
+        conectar = fn("Conectar", "conectar", env)
+        desconectar = fn("Desconectar", "desconectar", env)
+        conexiones.grant_write_data(conectar)
+        conexiones.grant_write_data(desconectar)
+        ws = apigw.WebSocketApi(self, "WebSocket", api_name="sismoalerta",
+                                connect_route_options=apigw.WebSocketRouteOptions(
+                                    integration=integ.WebSocketLambdaIntegration("IntConectar", conectar)),
+                                disconnect_route_options=apigw.WebSocketRouteOptions(
+                                    integration=integ.WebSocketLambdaIntegration("IntDesconectar", desconectar)))
+        etapa = apigw.WebSocketStage(self, "Etapa", web_socket_api=ws, stage_name="demo", auto_deploy=True)
+
+        # ruta rápida: el detector también envía directo a los navegadores
+        contenedor.add_environment("CONEXIONES", conexiones.table_name)
+        contenedor.add_environment("WS_ENDPOINT", etapa.callback_url)
+        conexiones.grant_read_data(tarea.task_role)
+        ws.grant_manage_connections(tarea.task_role)
+
+        difundir = fn("Difundir", "difundir", dict(env, ENDPOINT=etapa.callback_url))
+        conexiones.grant_read_write_data(difundir)
+        ws.grant_manage_connections(difundir)
+        events.Rule(self, "ReglaSismo", event_bus=bus,
+                    event_pattern=events.EventPattern(source=["sismoalerta.detector", "sismoalerta.prueba"],
+                                                      detail_type=["SismoDetectado"]),
+                    targets=[targets.LambdaFunction(difundir, retry_attempts=0)])
+
+        CfnOutput(self, "UrlWebSocket", value=etapa.url)
+        CfnOutput(self, "NombreStream", value=stream.stream_name)
+        CfnOutput(self, "NombreBus", value=bus.event_bus_name)
+        CfnOutput(self, "NombreCluster", value=cluster.cluster_name)

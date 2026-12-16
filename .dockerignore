@@ -1,0 +1,10 @@
+.git
+.venv
+infra
+docs
+tests
+web
+datos/10ago
+**/__pycache__
+.pytest_cache
+*.md

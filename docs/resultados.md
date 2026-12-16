@@ -66,7 +66,21 @@ red quedó como prueba automática (`test_red_densa_con_ruido_impulsivo_sin_fals
 
 ### Intento 3: datos reales
 
-0 falsas alarmas, primera alerta a los 21,7 s y 7,1 s de aviso en Pereira.
+0 falsas alarmas, primera alerta a los 21,7 s y 7,0 s de aviso real en Pereira.
+
+### Intento 4: alerta preliminar de una estación
+
+El diagnóstico (`scripts/diagnostico_detecciones.py`) mostró que CM.PAL, sobre el epicentro, detectó la onda P a los 13,1 s
+con Pd de 0,037 cm y τc de 5,7 s, mientras el ruido y las estaciones lejanas no pasaban de 0,0008 cm. Con una alerta
+preliminar de una sola estación (Pd ≥ 0,02 cm, STA/LTA ≥ 10 y τc entre 0,3 y 7 s, tras 1 s completo de señal):
+
+| Escenario | Primera alerta | Aviso REAL en Pereira |
+|---|--:|--:|
+| Estaciones actuales (4,7 s de latencia) | 18,7 s | **10,0 s** (antes 7,0) |
+| Paquetes de 1 s | 16,3 s | 12,4 s |
+| Óptimo (1,3 s) | 15,3 s | 13,4 s |
+
+0 falsas alarmas. La falla de instrumento de CM.CTUN3 (Pd 4,6 cm, τc 10 s) quedó descartada por el criterio τc.
 
 ## Validación sintética
 

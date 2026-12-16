@@ -1,14 +1,13 @@
 # Despliegue en AWS
 
-> Estado: la cuenta y la infraestructura como código están en construcción (diciembre de 2026). Esta guía se completa a
-> medida que avanza el despliegue.
+> Región de la demo: **us-east-2 (Ohio)**.
 
 ## 1. Cuenta y seguridad
 
 1. Activar MFA en el usuario raíz y no usarlo para el trabajo diario.
 2. En **Billing → Budgets**: una alerta *Zero spend* y un presupuesto mensual de 30 USD con aviso al 80 %.
 3. En **IAM Identity Center**: un usuario con permiso de administrador para el desarrollo.
-4. Región: **us-east-1**.
+4. Región: **us-east-2 (Ohio)**.
 
 ## 2. Herramientas locales
 
@@ -16,7 +15,7 @@
 # AWS CLI v2
 curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o awscliv2.zip
 unzip awscliv2.zip && sudo ./aws/install
-aws configure sso                     # perfil: sismoalerta, región: us-east-1
+aws login --profile sismoalerta --region us-east-2
 
 # Node.js 22 y AWS CDK
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
@@ -26,17 +25,32 @@ nvm install 22 && npm install -g aws-cdk
 sudo apt install -y docker.io && sudo usermod -aG docker $USER
 ```
 
-## 3. Infraestructura (CDK) — en construcción
+## 3. Infraestructura (CDK)
+
+Código en [`infra/`](../infra). Despliegue completo con un comando:
+
+```bash
+source .envrc                     # perfil sismoalerta, región us-east-2
+bash scripts/desplegar.sh         # cdk bootstrap + cdk deploy (≈ 10 min la primera vez)
+```
 
 | Recurso | Configuración |
 |---|---|
-| Kinesis Data Streams | 1 shard aprovisionado, retención 24 h |
-| ECR | Imagen ARM de `Dockerfile` |
-| ECS Fargate | Servicio de ingesta (0,25 vCPU, 0,5 GB) y de detección (0,5 vCPU, 1 GB) |
-| DynamoDB | Tabla `sismos` (`pk`, `sk`), bajo demanda |
-| EventBridge | Bus `sismoalerta`, regla `SismoDetectado` |
-| API Gateway WebSocket + Lambda | Conexiones y difusión |
-| S3 | Archivo con ciclo de vida a Glacier Instant Retrieval a los 30 días |
+| Kinesis Data Streams | `sismoalerta`, 1 shard aprovisionado, retención 24 h |
+| ECS Fargate | Servicio `detector` (0,5 vCPU, 1 GB, x86_64) en subred pública, sin NAT Gateway |
+| DynamoDB | `sismoalerta-sismos` (catálogo) y `sismoalerta-conexiones` (WebSocket), bajo demanda |
+| EventBridge | Bus `sismoalerta`, regla `SismoDetectado` → Lambda de difusión |
+| API Gateway WebSocket | Etapa `demo`; Lambdas de conexión, desconexión y difusión (ARM) |
+
+La URL del WebSocket queda en `salidas-aws.json` (`UrlWebSocket`).
+
+## Probar
+
+```bash
+python scripts/alerta_prueba.py   # alerta de prueba sin sismo
+```
+
+Abre `web/prueba.html` en el navegador, pega la URL del WebSocket y conecta antes de enviar la prueba.
 
 ## 4. Variables de entorno de los servicios
 
@@ -54,6 +68,7 @@ sudo apt install -y docker.io && sudo usermod -aG docker $USER
 
 ```bash
 python -m sismoalerta.replay --stream sismoalerta --datos datos/10ago --espera 30
+# ver lo que detecta: consola de AWS → ECS → sismoalerta → detector → Registros
 ```
 
 Reinyecta los registros del 10 de agosto en Kinesis desplazados en el tiempo: el origen del sismo ocurre 30 s después de
@@ -61,5 +76,11 @@ ejecutar el comando.
 
 ## 6. Apagar para no pagar
 
-Fuera de los ensayos, poner en 0 las tareas de los servicios de ECS y, si no se va a usar en días, destruir el stack con
-`cdk destroy`. El archivo en S3 y el catálogo en DynamoDB se pueden conservar.
+Fuera de los ensayos, apagar el detector:
+
+```bash
+aws ecs update-service --cluster sismoalerta --service detector --desired-count 0   # apagar
+aws ecs update-service --cluster sismoalerta --service detector --desired-count 1   # prender
+```
+
+Si no se va a usar en días: `cd infra && cdk destroy`. El archivo en S3 y el catálogo en DynamoDB se pueden conservar.

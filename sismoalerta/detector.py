@@ -16,9 +16,13 @@ class Deteccion:
     lat: float
     lon: float
     tiempo: float              # epoch (s) de la llegada de la onda P
-    razon: float               # STA/LTA en el disparo
+    razon: float               # STA/LTA máximo durante la ventana de Pd (en el disparo apenas supera el umbral)
     pd: float = 0.0            # desplazamiento máximo (m) tras la P, se actualiza
     pd_completo: bool = False  # True cuando ya pasaron PD_VENTANA_S
+    t_datos: float = 0.0       # tiempo de la última muestra procesada de esta estación
+    tau_c: float = 0.0         # periodo característico de la P (Kanamori, 2005), sobre el primer segundo
+    _su2: float = 0.0          # sumas para tau_c: desplazamiento² y velocidad²
+    _sv2: float = 0.0
 
 
 @dataclass
@@ -68,6 +72,8 @@ class Detector:
             lat, lon = self.coords[estacion]
             e = self.estado[estacion] = EstadoEstacion(estacion, lat, lon, fs)
         x = np.asarray(datos, dtype=float)
+        if x.size == 0:
+            return []
         if e.t_fin is not None and t0 - e.t_fin > 2.0 / fs + 1.0:
             # hueco de más de 1 s en la señal: se reinicia el estado para no detectar el salto
             lat, lon = self.coords[estacion]
@@ -105,9 +111,16 @@ class Detector:
             elif e.disparado and razon[k] < C.UMBRAL_OFF and (e.activa is None or t[k] >= e.activa.tiempo + C.PD_VENTANA_S):
                 e.disparado = False
         for a in list(e.pendientes):
+            a.t_datos = float(t[-1])
+            m1 = (t >= a.tiempo) & (t <= a.tiempo + C.PRELIM_DATOS_S)
+            if m1.any():   # tau_c = 2π · sqrt(Σu² / Σu̇²) con u = desplazamiento, u̇ = velocidad (pasa altos)
+                a._su2 += float(np.sum(d[m1] ** 2)); a._sv2 += float(np.sum(v[m1] ** 2))
+                if a._sv2 > 0:
+                    a.tau_c = float(2 * np.pi * np.sqrt(a._su2 / a._sv2))
             m = (t >= a.tiempo) & (t <= a.tiempo + C.PD_VENTANA_S)
             if m.any():
                 nuevo = max(a.pd, float(np.max(np.abs(d[m]))))
+                a.razon = max(a.razon, float(np.max(razon[m])))
                 if nuevo > a.pd:
                     a.pd = nuevo
                     if a not in salida:

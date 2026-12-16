@@ -9,3 +9,6 @@ cdk.out/
 .aws/
 node_modules/
 .DS_Store
+salidas-aws.json
+datos/estaciones.csv
+infra/cdk.out/

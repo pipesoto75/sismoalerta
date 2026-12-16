@@ -2,6 +2,42 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## [0.5.0] — 2026-12-15
+
+### Agregado
+- Ruta rápida: el detector envía la alerta directo al WebSocket, con EventBridge y Lambda como respaldo.
+- Latidos cada 5 s con la hora del servidor, estaciones activas y latencia de los datos.
+- `scripts/evaluar_latencia.py`: aviso REAL por ciudad según la latencia de las estaciones.
+- `demo_local.py` compara el aviso real con la cuenta regresiva mostrada.
+- Alerta preliminar de una sola estación (onsite): Pd ≥ 0,02 cm tras 1 s, STA/LTA ≥ 10 y τc entre 0,3 y 7 s
+  (Kanamori, 2005); la red la confirma o la cancela en 8 s. Umbrales ajustados con el diagnóstico del 10 de agosto.
+- `scripts/diagnostico_detecciones.py`: Pd, STA/LTA y τc de las primeras estaciones que detectan.
+- Con los datos reales del 10 de agosto, la alerta preliminar con CM.PAL subió el aviso real en Pereira de 7 a ~10–11 s.
+
+### Corregido
+- La alerta preliminar se decidía con el reloj (que incluye latencia) y podía salir con menos de 1 s de señal; ahora
+  usa los segundos de señal realmente recibidos.
+- `docs/optimizacion.md` con referencias.
+
+### Cambiado
+- El detector se recupera de errores puntuales sin reiniciarse.
+- Cuenta regresiva con margen de seguridad (1 s + 2 × RMS; profundidad desfavorable con menos de 8 estaciones).
+
+### Probado y descartado
+- Localización evolutiva para alertar con 4 estaciones: mejoró en simulación, pero con los datos reales del 10 de agosto
+  retrasó la alerta 4 s. Detalles en `docs/optimizacion.md`.
+
+## [0.4.0] — 2026-12-15
+
+### Agregado
+- Infraestructura como código con AWS CDK (`infra/`): Kinesis, detector en ECS Fargate, DynamoDB, EventBridge y
+  API Gateway WebSocket con Lambdas de conexión y difusión.
+- `scripts/desplegar.sh`, `scripts/alerta_prueba.py` y `web/prueba.html`.
+- Modo réplica con envío por lotes (`PutRecords`).
+
+### Cambiado
+- Región de la demo: us-east-2 (Ohio). Imagen de contenedor x86_64.
+
 ## [0.3.0] — 2026-12-11
 
 ### Agregado
