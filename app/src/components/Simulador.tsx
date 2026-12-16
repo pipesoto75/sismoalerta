@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSismo } from "../hooks/SismoAlerta";
 import { intensidadEnElTiempo, PRESETS, simularEscenario, type Escenario } from "../lib/escenario";
 import { colorIntensidad, grado, mmiDesdePga, pgaYoungs } from "../lib/intensidad";
+import { buscarLugar, leerCoordenada, LIMITES, type Lugar } from "../lib/lugares";
 import { distanciaGrados, KM_POR_GRADO, radioFrente, tiempoS } from "../lib/tiempos";
 import { Icon } from "./Icon";
 import { MapaMonitor } from "./MapaMonitor";
@@ -13,15 +14,25 @@ export interface PropsSimulador {
   alto?: string;
 }
 
-/** Simulador de sismos: elija epicentro, profundidad y magnitud; vea intensidades, tiempos y la alerta. */
+type Punto = { lat: number; lon: number };
+type Observador = { tipo: "yo" } | { tipo: "lugar"; nombre: string; lat: number; lon: number };
+type Toque = "epicentro" | "observador";
+
+const PROFUNDIDADES = [{ txt: "Superficial", km: 10 }, { txt: "Intermedio", km: 60 }, { txt: "Profundo", km: 150 }];
+const MAGNITUDES = [5, 6, 6.5, 7, 7.5, 8];
+const tipoFoco = (km: number) => (km < 40 ? "cortical (superficial)" : km < 70 ? "intermedio" : "intraplaca profundo");
+
+/** Simulador de sismos: elija un sismo histórico o arme uno propio (epicentro, profundidad, magnitud) y vea el efecto. */
 export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--franja,0px))]" }: PropsSimulador) {
   const s = useSismo();
+  const [modo, setModo] = useState<"historico" | "propio">("historico");
   const [esc, setEsc] = useState<Escenario>({ ...PRESETS[0] });
+  const [obs, setObs] = useState<Observador>({ tipo: "yo" });
+  const [toque, setToque] = useState<Toque>("epicentro");
   const [t, setT] = useState<number | null>(null);         // null: vista de intensidades máximas
   const [jugando, setJugando] = useState(false);
   const [envio, setEnvio] = useState("");
   const [confirmar, setConfirmar] = useState(false);
-  const [abierto, setAbierto] = useState(true);
   const r = useMemo(() => simularEscenario(esc), [esc]);
   const fin = Math.min(140, Math.max(...r.ciudades.map((c) => c.ts)) + 20);
 
@@ -41,6 +52,7 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
     id = requestAnimationFrame(paso);
     return () => { cancelAnimationFrame(id); ultimo.current = null; };
   }, [jugando, fin]);
+  useEffect(() => { if (!confirmar) return; const x = setTimeout(() => setConfirmar(false), 4000); return () => clearTimeout(x); }, [confirmar]);
 
   const mmi: Record<string, number> = {}, pga: Record<string, number> = {};
   for (const e of r.estaciones) {
@@ -49,20 +61,32 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
   }
   const frentes = t !== null && t > 0 ? { centro: esc, p: radioFrente("P", esc.prof, t), s: radioFrente("S", esc.prof, t) } : null;
   const primera = r.versiones[0];
-  const usuario = s.ubicacion;
-  const filaUsuario = usuario ? (() => {
-    const d = distanciaGrados(esc.lat, esc.lon, usuario.lat, usuario.lon);
+
+  // el punto para el que se calcula «qué pasaría aquí»
+  const punto: (Punto & { nombre: string }) | null = obs.tipo === "lugar" ? obs : s.ubicacion ? { ...s.ubicacion, nombre: "Su ubicación" } : null;
+  const enPunto = punto ? (() => {
+    const d = distanciaGrados(esc.lat, esc.lon, punto.lat, punto.lon);
     const p = pgaYoungs(esc.mag, Math.hypot(d * KM_POR_GRADO, esc.prof), esc.prof);
-    return { nombre: "Su ubicación", distKm: d * KM_POR_GRADO, ts: tiempoS(esc.prof, d), pga: p, mmi: mmiDesdePga(p) };
+    const ts = tiempoS(esc.prof, d);
+    return { nombre: punto.nombre, distKm: d * KM_POR_GRADO, ts, pga: p, mmi: mmiDesdePga(p), aviso: primera ? ts - primera.t : null };
   })() : null;
-  const filas = [...(filaUsuario ? [filaUsuario] : []), ...[...r.ciudades].sort((a, b) => a.ts - b.ts)];
+  const filas = [...r.ciudades].sort((a, b) => a.ts - b.ts);
   const etiquetas = Object.fromEntries(r.ciudades.map((c) => [c.nombre, grado(c.mmi).romano]));
 
-  const mover = (p: { lat: number; lon: number }) => { setEsc((e) => ({ ...e, lat: p.lat, lon: p.lon, nombre: "Personalizado" })); setT(null); setJugando(false); };
+  const cambiar = (c: Partial<Escenario>, nombre?: string) => {
+    setEsc((e) => ({ ...e, ...c, nombre: nombre ?? (c.lat !== undefined || c.lon !== undefined ? "Sismo personalizado" : e.nombre) }));
+    setT(null); setJugando(false); setEnvio("");
+  };
+  const elegirEnMapa = (p: Punto) => {
+    if (toque === "observador") { setObs({ tipo: "lugar", nombre: "Punto elegido en el mapa", ...p }); setToque("epicentro"); return; }
+    if (modo === "historico") setModo("propio");
+    cambiar(p);
+  };
+  const reproducir = () => { setT(-2); setJugando(true); };
 
   const enviar = async () => {
     if (!enviarATodos) return;
-    if (!confirmar) { setConfirmar(true); setTimeout(() => setConfirmar(false), 4000); return; }
+    if (!confirmar) { setConfirmar(true); return; }
     setConfirmar(false);
     setEnvio("Enviando…");
     try { setEnvio(await enviarATodos(esc, r.versiones)); } catch { setEnvio("No se pudo enviar."); }
@@ -70,42 +94,68 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
 
   return (
     <section className={`relative flex flex-col lg:flex-row ${alto}`}>
-      <MapaMonitor className="h-[58vh] shrink-0 lg:h-full lg:flex-1" intensidades={mmi} pgas={pga} frentes={frentes}
-        epicentro={esc} usuario={usuario} etiquetasCiudad={t === null ? etiquetas : {}} onElegir={mover}
-        titulo="Mapa del simulador: toque para mover el epicentro" rotularPga convenciones>
-        <div className="pointer-events-none absolute left-3 top-3 rounded-md border border-borde bg-noche/90 px-3 py-1.5 text-[13px]">
-          {t === null ? <>Intensidad máxima esperada · <span className="text-hueso/60">toque el mapa para mover el epicentro</span></>
-            : <span className="dato">t = {t >= 0 ? "+" : ""}{fmt(t)} s</span>}
-        </div>
-      </MapaMonitor>
+      <div className="sticky top-14 z-20 h-[38vh] shrink-0 border-b border-borde lg:static lg:h-full lg:flex-1 lg:border-b-0">
+        <MapaMonitor className="h-full w-full" intensidades={mmi} pgas={pga} frentes={frentes}
+          epicentro={esc} usuario={punto} etiquetaUsuario={obs.tipo === "yo" ? "Usted" : "Su punto"} ciudadDestacada={obs.tipo === "lugar" ? obs.nombre : undefined}
+          etiquetasCiudad={t === null ? etiquetas : {}} onElegir={elegirEnMapa}
+          titulo="Mapa del simulador: toque para poner el epicentro" rotularPga convenciones>
+          <div className="pointer-events-none absolute left-3 top-3 hidden rounded-md border border-borde bg-noche/90 px-3 py-1.5 text-[13px] sm:block">
+            {t !== null ? <span className="dato">t = {t >= 0 ? "+" : ""}{fmt(t)} s</span>
+              : toque === "observador" ? <span className="text-onda">Toque el mapa para poner su punto</span>
+              : <>Intensidad máxima esperada · <span className="text-hueso/60">toque el mapa para mover el epicentro</span></>}
+          </div>
+          {t !== null && <div className="pointer-events-none absolute bottom-16 left-3 rounded-md border border-borde bg-noche/90 px-2.5 py-1 sm:hidden"><span className="dato text-[14px]">t = {t >= 0 ? "+" : ""}{fmt(t)} s</span></div>}
+        </MapaMonitor>
+      </div>
 
-      <aside className="delgado flex-1 overflow-y-auto border-t border-borde bg-noche pb-28 lg:w-[400px] lg:flex-none lg:border-l lg:border-t-0 lg:pb-6">
-        <div className="space-y-5 p-4">
+      <aside className="flex-1 border-borde bg-noche delgado lg:w-[420px] lg:flex-none lg:overflow-y-auto lg:border-l">
+        <div className="space-y-5 p-4 pb-6">
           <div>
-            <div className="flex items-center justify-between">
-              <p className="eyebrow">Simulador de sismos</p>
-              <button type="button" className="text-[13px] text-hueso/50 lg:hidden" onClick={() => setAbierto((a) => !a)}>{abierto ? "Ocultar controles" : "Mostrar controles"}</button>
-            </div>
-            <h1 className="mt-1 text-[24px] leading-tight">{esc.nombre ?? "Personalizado"}</h1>
-            <p className="mt-1 font-mono text-[13px] text-hueso/50">{esc.lat.toFixed(3)}, {esc.lon.toFixed(3)}</p>
+            <p className="eyebrow">Simulador de sismos</p>
+            <h1 className="mt-1 text-[22px] leading-tight">{esc.nombre ?? "Sismo personalizado"}</h1>
+            <p className="mt-1 font-mono text-[13px] text-hueso/55">
+              {Math.abs(esc.lat).toFixed(3)}° {esc.lat >= 0 ? "N" : "S"} · {Math.abs(esc.lon).toFixed(3)}° O · {esc.prof} km · M {fmt(esc.mag)}
+            </p>
           </div>
 
-          {abierto && (<>
-            <div className="delgado -mx-4 flex gap-2 overflow-x-auto px-4">
-              {PRESETS.map((p) => (
-                <button key={p.nombre} type="button" onClick={() => { setEsc({ ...p }); setT(null); setJugando(false); }}
-                  className={`shrink-0 rounded-md border px-3 py-2 text-left transition ${esc.nombre === p.nombre ? "border-hueso/40 bg-hueso/[0.06]" : "border-borde hover:border-hueso/25"}`}>
-                  <span className="block text-[13.5px] font-semibold">{p.nombre}</span>
-                  <span className="block font-mono text-[12px] text-hueso/50">M{fmt(p.mag)} · {p.prof} km</span>
-                </button>
-              ))}
-            </div>
+          <div className="grid grid-cols-2 rounded-md border border-borde p-0.5" role="tablist" aria-label="Tipo de sismo">
+            {([["historico", "Sismos históricos"], ["propio", "Crear un sismo"]] as const).map(([k, txt]) => (
+              <button key={k} type="button" role="tab" aria-selected={modo === k} onClick={() => setModo(k)}
+                className={`min-h-[40px] rounded-[5px] text-[14px] font-medium ${modo === k ? "bg-hueso text-noche" : "text-hueso/65"}`}>{txt}</button>
+            ))}
+          </div>
 
-            <Deslizador etiqueta="Magnitud" valor={esc.mag} min={4} max={8.5} paso={0.1} texto={`M ${fmt(esc.mag)}`}
-              onCambio={(v) => { setEsc((e) => ({ ...e, mag: v })); setT(null); }} />
-            <Deslizador etiqueta="Profundidad" valor={esc.prof} min={5} max={200} paso={1} texto={`${esc.prof} km`}
-              onCambio={(v) => { setEsc((e) => ({ ...e, prof: v })); setT(null); }} />
-          </>)}
+          {modo === "historico" ? (
+            <ul className="space-y-1.5">
+              {PRESETS.map((p) => (
+                <li key={p.nombre}>
+                  <button type="button" onClick={() => cambiar({ lat: p.lat, lon: p.lon, prof: p.prof, mag: p.mag }, p.nombre)} aria-pressed={esc.nombre === p.nombre}
+                    className={`flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2.5 text-left ${esc.nombre === p.nombre ? "border-magma bg-magma/[0.06]" : "border-borde hover:border-hueso/25"}`}>
+                    <span><span className="block text-[14.5px] font-semibold">{p.nombre}</span><span className="block text-[12.5px] text-hueso/55">{p.nota}</span></span>
+                    <span className="shrink-0 text-right font-mono text-[12.5px] text-hueso/60">M {fmt(p.mag)}<span className="block">{p.prof} km</span></span>
+                  </button>
+                </li>
+              ))}
+              <li><p className="pt-1 text-[12.5px] text-hueso/50">¿Quiere otro? Toque el mapa o use «Crear un sismo».</p></li>
+            </ul>
+          ) : (
+            <Personalizado esc={esc} cambiar={cambiar} ubicacion={s.ubicacion} />
+          )}
+
+          <Observador obs={obs} setObs={setObs} hayUbicacion={!!s.ubicacion} toque={toque} setToque={setToque} />
+
+          {enPunto && (
+            <div className="rounded-md border border-borde">
+              <p className="border-b border-borde px-3 py-2 text-[13px] text-hueso/60">En <span className="font-medium text-hueso">{enPunto.nombre}</span> · a {fmt(enPunto.distKm, 0)} km del epicentro</p>
+              <div className="grid grid-cols-3 divide-x divide-borde text-center">
+                <div className="py-2.5"><p className="text-[11.5px] text-hueso/50">Intensidad</p><p className="dato text-[22px]" style={{ color: colorIntensidad(enPunto.mmi) }}>{grado(enPunto.mmi).romano}</p><p className="text-[11.5px] text-hueso/50">{grado(enPunto.mmi).nombre}</p></div>
+                <div className="py-2.5"><p className="text-[11.5px] text-hueso/50">PGA</p><p className="dato text-[22px]">{fmt(enPunto.pga, enPunto.pga >= 100 ? 0 : 1)}</p><p className="text-[11.5px] text-hueso/50">cm/s²</p></div>
+                <div className="py-2.5"><p className="text-[11.5px] text-hueso/50">Aviso</p>
+                  <p className={`dato text-[22px] ${enPunto.aviso !== null && enPunto.aviso > 0 ? "text-magma" : "text-hueso/45"}`}>{enPunto.aviso === null ? "–" : enPunto.aviso > 0 ? `${fmt(enPunto.aviso, 0)} s` : "0 s"}</p>
+                  <p className="text-[11.5px] text-hueso/50">{enPunto.aviso === null ? "sin alerta" : enPunto.aviso > 0 ? "antes de la onda S" : "zona ciega"}</p></div>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             <Cifra k="Intensidad máxima" v={grado(r.mmiMax).romano} color={colorIntensidad(r.mmiMax)} sub={grado(r.mmiMax).nombre} />
@@ -114,20 +164,24 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
             <Cifra k="Primera alerta" v={primera ? `${fmt(primera.t)} s` : "–"} sub={primera ? (primera.preliminar ? "preliminar, 1 estación" : `red, ${primera.n} estaciones`) : "muy débil para alertar"} />
           </div>
 
-          <div className="flex flex-col gap-2">
-            <button type="button" className="btn" onClick={() => { setT(-2); setJugando(true); }} disabled={jugando}>
-              <Icon nombre="play" className="h-4 w-4" />{jugando ? "Reproduciendo…" : "Reproducir en el mapa"}
-            </button>
-            <button type="button" className="btn-o" disabled={!primera}
-              onClick={() => { if (!s.alertasActivas) s.activarAlertas(); s.simular({ ...esc, versiones: r.versiones }); }}>
-              <Icon nombre="sirena" className="h-4 w-4" />Simular la alerta en este dispositivo
-            </button>
-            {enviarATodos && (
-              <button type="button" className={confirmar ? "btn" : "btn-alerta"} onClick={enviar} disabled={!primera}>
-                <Icon nombre="señal" className="h-4 w-4" />{confirmar ? "¿Seguro? Toque otra vez" : "Enviar a todos los teléfonos"}
+          {/* acciones: en el celular quedan fijas abajo, siempre a mano */}
+          <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-10 -mx-4 border-t border-borde bg-noche px-4 py-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0">
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" className="btn min-h-[44px] px-3" onClick={jugando ? () => { setJugando(false); setT(null); } : reproducir}>
+                <Icon nombre={jugando ? "pausa" : "play"} className="h-4 w-4" />{jugando ? "Detener" : "Reproducir"}
               </button>
-            )}
-            {envio && <p className="text-center font-mono text-[13px] text-hueso/60">{envio}</p>}
+              <button type="button" className="btn-o min-h-[44px] px-3" disabled={!primera}
+                onClick={() => { if (!s.alertasActivas) s.activarAlertas(); s.simular({ ...esc, versiones: r.versiones }); }}>
+                <Icon nombre="sirena" className="h-4 w-4" />Probar alerta
+              </button>
+              {enviarATodos && (
+                <button type="button" className={`col-span-2 min-h-[44px] ${confirmar ? "btn" : "btn-alerta"}`} onClick={enviar} disabled={!primera}>
+                  <Icon nombre="señal" className="h-4 w-4" />{confirmar ? "¿Seguro? Toque otra vez" : "Enviar a todos los teléfonos"}
+                </button>
+              )}
+            </div>
+            {envio && <p className="mt-2 text-center text-[13px] text-hueso/65">{envio}</p>}
+            {!primera && <p className="mt-2 text-center text-[12.5px] text-hueso/50">Con estos datos no habría alerta: el sismo es muy débil o está lejos de las estaciones.</p>}
           </div>
 
           <div>
@@ -141,7 +195,7 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
                   const aviso = primera ? c.ts - primera.t : null;
                   return (
                     <tr key={c.nombre}>
-                      <td className={`py-2 ${c.nombre === "Su ubicación" ? "text-onda" : ""}`}>{c.nombre}<span className="block font-mono text-[11.5px] text-hueso/40">{fmt(c.distKm, 0)} km</span></td>
+                      <td className="py-2">{c.nombre}<span className="block font-mono text-[11.5px] text-hueso/40">{fmt(c.distKm, 0)} km</span></td>
                       <td><span className="rounded px-1.5 py-0.5 font-mono text-[12px] font-bold text-noche" style={{ background: colorIntensidad(c.mmi) }}>{grado(c.mmi).romano}</span></td>
                       <td className="font-mono">{fmt(c.pga, 0)}</td>
                       <td className="font-mono">{fmt(c.ts)} s</td>
@@ -166,14 +220,127 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
               ))}
             </ul>
           </div>
-          <p className="text-[12.5px] leading-snug text-hueso/45">
+          <p className="pb-20 text-[12.5px] leading-snug text-hueso/45 lg:pb-0">
             Movimiento del suelo en roca con el modelo de Youngs et al. (1997) e intensidad con Worden et al. (2012). Los suelos
             blandos pueden amplificarlo. La alerta sigue la lógica del detector real (preliminar con una estación si M ≥ 5,8 y
             la estación está a menos de 60 km; confirmación con 5 estaciones) y la cuenta resta 1 s + 2 % del viaje de la onda S.
+            Es una estimación educativa, no un pronóstico.
           </p>
         </div>
       </aside>
     </section>
+  );
+}
+
+/** Crear un sismo: buscar un lugar, escribir coordenadas, usar la propia ubicación; magnitud y profundidad. */
+function Personalizado({ esc, cambiar, ubicacion }: { esc: Escenario; cambiar: (c: Partial<Escenario>, nombre?: string) => void; ubicacion: Punto | null }) {
+  const [q, setQ] = useState("");
+  const res = useMemo(() => buscarLugar(q), [q]);
+  const elegir = (l: Lugar) => { cambiar({ lat: l.lat, lon: l.lon }, `Sismo en ${l.nombre}`); setQ(""); };
+  return (
+    <div className="space-y-5">
+      <div>
+        <p className="label">Epicentro</p>
+        <div className="relative mt-2">
+          <label htmlFor="buscar-lugar" className="sr-only">Buscar un municipio o lugar</label>
+          <input id="buscar-lugar" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" maxLength={40}
+            placeholder="Buscar municipio o lugar (ej. Apía, Quibdó)…"
+            onKeyDown={(e) => { if (e.key === "Enter" && res[0]) { e.preventDefault(); elegir(res[0]); } }}
+            className="w-full rounded-md border border-borde bg-basalto px-3 py-2.5 text-[15px] outline-none placeholder:text-hueso/35 focus:border-hueso/40" />
+          {res.length > 0 && (
+            <ul className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-md border border-borde bg-basalto shadow-lg">
+              {res.map((l) => (
+                <li key={l.nombre}><button type="button" onClick={() => elegir(l)} className="flex w-full items-baseline justify-between gap-2 px-3 py-2.5 text-left hover:bg-hueso/[0.06]">
+                  <span className="text-[14.5px]">{l.nombre}</span><span className="text-[12.5px] text-hueso/50">{l.depto}</span></button></li>
+              ))}
+            </ul>
+          )}
+          {q && !res.length && <p className="mt-1.5 text-[12.5px] text-hueso/50">No está en la lista. Toque el mapa o escriba las coordenadas.</p>}
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <CampoCoord eje="lat" valor={esc.lat} onCambio={(v) => cambiar({ lat: v })} />
+          <CampoCoord eje="lon" valor={esc.lon} onCambio={(v) => cambiar({ lon: v })} />
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2 text-[13px]">
+          {ubicacion && <button type="button" onClick={() => cambiar({ lat: +ubicacion.lat.toFixed(3), lon: +ubicacion.lon.toFixed(3) }, "Sismo bajo su ubicación")} className="rounded-md border border-borde px-2.5 py-1.5 text-hueso/75 hover:text-hueso">Bajo mi ubicación</button>}
+          <span className="self-center text-hueso/45">o toque el mapa</span>
+        </div>
+      </div>
+
+      <div>
+        <Deslizador etiqueta="Magnitud" valor={esc.mag} min={4} max={8.8} paso={0.1} texto={`M ${fmt(esc.mag)}`} onCambio={(v) => cambiar({ mag: v })} />
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {MAGNITUDES.map((m) => <Chip key={m} activo={esc.mag === m} onClick={() => cambiar({ mag: m })}>M {fmt(m)}</Chip>)}
+        </div>
+      </div>
+      <div>
+        <Deslizador etiqueta="Profundidad" valor={esc.prof} min={LIMITES.prof[0]} max={200} paso={1} texto={`${esc.prof} km`} onCambio={(v) => cambiar({ prof: v })} />
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {PROFUNDIDADES.map((p) => <Chip key={p.km} activo={esc.prof === p.km} onClick={() => cambiar({ prof: p.km })}>{p.txt} · {p.km} km</Chip>)}
+        </div>
+        <p className="mt-1.5 text-[12.5px] text-hueso/50">Foco {tipoFoco(esc.prof)}.</p>
+      </div>
+    </div>
+  );
+}
+
+function CampoCoord({ eje, valor, onCambio }: { eje: "lat" | "lon"; valor: number; onCambio: (v: number) => void }) {
+  const [txt, setTxt] = useState(valor.toFixed(3));
+  const [error, setError] = useState(false);
+  useEffect(() => { setTxt(valor.toFixed(3)); setError(false); }, [valor]);
+  const aplicar = () => {
+    const v = leerCoordenada(txt, eje);
+    if (v === null) { setError(true); return; }
+    setError(false);
+    if (Math.abs(v - valor) > 1e-6) onCambio(+v.toFixed(4));
+  };
+  const id = `coord-${eje}`;
+  return (
+    <div>
+      <label htmlFor={id} className="text-[12px] text-hueso/55">{eje === "lat" ? "Latitud (N +)" : "Longitud (O −)"}</label>
+      <input id={id} inputMode="decimal" value={txt} onChange={(e) => setTxt(e.target.value)} onBlur={aplicar}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); aplicar(); } }} aria-invalid={error}
+        className={`mt-1 w-full rounded-md border bg-basalto px-3 py-2 font-mono text-[15px] outline-none ${error ? "border-magma" : "border-borde focus:border-hueso/40"}`} />
+      {error && <p className="mt-1 text-[12px] text-magma">{eje === "lat" ? "Entre −5 y 14" : "Entre −82 y −66"}</p>}
+    </div>
+  );
+}
+
+/** Para qué punto se calcula la intensidad y el aviso: usted, un municipio o un punto del mapa. */
+function Observador({ obs, setObs, hayUbicacion, toque, setToque }: { obs: Observador; setObs: (o: Observador) => void; hayUbicacion: boolean; toque: Toque; setToque: (t: Toque) => void }) {
+  const [q, setQ] = useState("");
+  const res = useMemo(() => buscarLugar(q, 5), [q]);
+  return (
+    <div>
+      <p className="label">¿Qué pasaría en…?</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <Chip activo={obs.tipo === "yo"} onClick={() => setObs({ tipo: "yo" })} disabled={!hayUbicacion}>{hayUbicacion ? "Mi ubicación" : "Mi ubicación (sin permiso)"}</Chip>
+        <Chip activo={toque === "observador"} onClick={() => setToque(toque === "observador" ? "epicentro" : "observador")}>{toque === "observador" ? "Toque el mapa…" : "Elegir en el mapa"}</Chip>
+        {obs.tipo === "lugar" && <Chip activo onClick={() => undefined}>{obs.nombre}</Chip>}
+      </div>
+      <div className="relative mt-2">
+        <label htmlFor="buscar-punto" className="sr-only">Buscar el lugar donde estaría usted</label>
+        <input id="buscar-punto" type="search" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" maxLength={40} placeholder="…o busque un municipio"
+          className="w-full rounded-md border border-borde bg-basalto px-3 py-2 text-[14.5px] outline-none placeholder:text-hueso/35 focus:border-hueso/40" />
+        {res.length > 0 && (
+          <ul className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-md border border-borde bg-basalto shadow-lg">
+            {res.map((l) => (
+              <li key={l.nombre}><button type="button" onClick={() => { setObs({ tipo: "lugar", nombre: l.nombre, lat: l.lat, lon: l.lon }); setQ(""); }}
+                className="flex w-full items-baseline justify-between gap-2 px-3 py-2.5 text-left hover:bg-hueso/[0.06]">
+                <span className="text-[14.5px]">{l.nombre}</span><span className="text-[12.5px] text-hueso/50">{l.depto}</span></button></li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <p className="mt-1.5 text-[12px] text-hueso/45">Este punto solo se usa aquí, en su pantalla; no se envía a ninguna parte.</p>
+    </div>
+  );
+}
+
+function Chip({ activo, onClick, children, disabled }: { activo: boolean; onClick: () => void; children: React.ReactNode; disabled?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} aria-pressed={activo}
+      className={`min-h-[34px] rounded-md border px-2.5 text-[13px] disabled:opacity-40 ${activo ? "border-hueso/50 bg-hueso/[0.08] text-hueso" : "border-borde text-hueso/65 hover:text-hueso"}`}>{children}</button>
   );
 }
 

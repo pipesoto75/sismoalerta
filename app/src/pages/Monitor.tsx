@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useSismo } from "../hooks/SismoAlerta";
 import { useMapaVivo } from "../hooks/useMapaVivo";
@@ -7,7 +7,7 @@ import { ciudadMasCercana } from "../lib/ubicacion";
 import { CIUDADES } from "../lib/tipos";
 import { Icon } from "../components/Icon";
 import { MapaMonitor } from "../components/MapaMonitor";
-import { Sismograma } from "../components/Sismograma";
+const Sismograma = lazy(() => import("../components/Sismograma").then((m) => ({ default: m.Sismograma })));
 import { fmt, nombreLugar } from "../components/ui";
 import { fechaCol, horaCol } from "../lib/repeticion";
 import diezago from "../data/diezago.json";
@@ -45,12 +45,14 @@ export default function Monitor() {
       <div className="relative order-1 h-[62vh] lg:order-2 lg:h-full lg:flex-1">
       <MapaMonitor className="h-full w-full" intensidades={vivo.mmi} pgas={vivo.pga} frentes={vivo.frentes}
         epicentro={vivo.epicentro} epicentroReal={vivo.epicentroReal} usuario={s.ubicacion}
-        ciudadDestacada={s.prefs.ciudad} etiquetasCiudad={etiquetas} ciudadesSacudidas={sacudidas} convenciones="compactas" rotularPga seguir={vivo.epicentro ?? vivo.epicentroReal ?? null}
+        ciudadDestacada={s.prefs.ciudad} etiquetasCiudad={etiquetas} ciudadesSacudidas={sacudidas} convenciones="compactas" rotularPga seguir={vivo.epicentroReal ?? vivo.epicentro ?? null} seguirId={s.escenario?.id ?? (s.alerta && s.alerta.fase !== "cancelada" ? s.alerta.id : null)}
         onSismograma={setSis}
         titulo="Monitor en vivo de las estaciones sismológicas de Colombia" />
         {sis && (
           <div className="fixed inset-0 z-50 border-borde lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-auto lg:z-20 lg:h-[min(470px,70%)] lg:border-t">
-            <Sismograma id={sis} t={tSis} onCerrar={() => setSis(null)} />
+            <Suspense fallback={<div className="flex h-full items-center justify-center bg-noche text-[14px] text-hueso/50">Cargando el sismograma…</div>}>
+              <Sismograma id={sis} t={tSis} onCerrar={() => setSis(null)} />
+            </Suspense>
           </div>
         )}
       </div>

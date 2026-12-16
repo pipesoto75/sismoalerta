@@ -25,7 +25,7 @@ def test_reporte_valida_y_guarda_solo_campos_conocidos():
               "alerta": {"id": "sa-1", "version": 2, "fase": "confirmada", "retraso_s": 0.12, "segundos": 8.4, "otro": 1}}
     assert reportar.handler({"requestContext": {"connectionId": "abc123"}, "body": json.dumps(cuerpo)}, None)["statusCode"] == 200
     item = boto3.resource("dynamodb").Table("con").get_item(Key={"id": "abc123"})["Item"]
-    assert item["ciudad"] == "Pereira" and float(item["lat"]) == 4.81 and "telefono" not in item and "nombre" not in item
+    assert item["ciudad"] == "Pereira" and float(item["lat"]) == 4.8 and float(item["lon"]) == -75.7 and "telefono" not in item and "nombre" not in item
     assert set(item["alerta"]) == {"id", "version", "fase", "retraso_s", "segundos", "prueba"}
     # coordenadas fuera de Colombia, ciudad inventada y JSON roto
     malo = {"ciudad": "Narnia", "lat": 40.7, "lon": -74.0}

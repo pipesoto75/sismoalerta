@@ -2,6 +2,15 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Simulador personalizado, celular y barrido de errores (16 de diciembre, tarde)
+
+- Simulador con dos modos: **Sismos históricos** y **Crear un sismo**. El epicentro se pone buscando un municipio (sin importar tildes), escribiendo latitud y longitud (acepta coma decimal y longitud sin signo), «bajo mi ubicación» o tocando el mapa. Magnitud y profundidad con deslizador y atajos.
+- «¿Qué pasaría en…?»: intensidad, PGA y segundos de aviso para su ubicación, un municipio o un punto del mapa (solo en la pantalla, no se envía).
+- Celular: un dedo desplaza la página y dos dedos mueven el mapa (ya no queda atrapado en él); el mapa del simulador queda fijo arriba y los botones Reproducir / Probar alerta fijos abajo; las convenciones empiezan cerradas en pantallas pequeñas.
+- Errores corregidos: la cabecera y los elementos fijos dejaban de quedarse arriba al desplazar (`overflow-x-hidden` → `overflow-x-clip`); el monitor volvía a acercarse al epicentro en cada actualización de la alerta (ahora una vez por evento); Escape cierra el sismograma; la cabecera de /charla se desbordaba en el celular.
+- Privacidad: la ubicación que sale del teléfono va en una rejilla de ~5 km (antes ~1 km) y el servidor la vuelve a redondear aunque llegue más precisa. Límites de tráfico en el WebSocket (100 mensajes/s) y en la API del panel (5/s).
+- Las páginas se cargan por partes: el monitor arranca más rápido en el celular.
+
 ## Visor de sismogramas (16 de diciembre, tarde)
 
 - Toque cualquier estación en el mapa («Ver sismograma») o en la lista del monitor: se abre su registro real del 10 de agosto, componente vertical, de −120 a +180 s, dibujado con **uPlot** (zoom arrastrando, doble clic para ver todo).

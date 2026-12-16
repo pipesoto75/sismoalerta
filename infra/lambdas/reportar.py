@@ -1,7 +1,7 @@
 """Ruta WebSocket "reporte": cada teléfono cuenta cómo está (para el panel de la charla).
 
 El cliente envía {"action": "reporte", ...}. Se guarda SOLO en el registro de su propia conexión, que DynamoDB
-borra a las 3 horas (TTL). La ubicación llega ya redondeada a ~1 km y solo si la persona aceptó compartirla.
+borra a las 3 horas (TTL). La ubicación se guarda en una rejilla de ~5 km (se redondea aquí aunque llegue más precisa) y solo si la persona la comparte.
 """
 import json, os, time
 from decimal import Decimal
@@ -18,6 +18,12 @@ def _num(x, lo, hi, dec=2):
     return Decimal(str(round(float(x), dec)))
 
 
+def _rejilla(x, lo, hi, paso=0.05):
+    """La ubicación se guarda en una rejilla de 0,05° (≈ 5 km), aunque el teléfono la mande más precisa."""
+    v = _num(x, lo, hi, 6)
+    return None if v is None else Decimal(str(round(round(float(v) / paso) * paso, 2)))
+
+
 def _txt(x, n):
     return x[:n] if isinstance(x, str) and x else None
 
@@ -29,7 +35,7 @@ def limpiar(c: dict) -> dict:
         "dispositivo": c.get("dispositivo") if c.get("dispositivo") in {"movil", "tableta", "escritorio"} else None,
         "navegador": _txt(c.get("navegador"), 20),
         "sonido": c.get("sonido") is True,
-        "lat": _num(c.get("lat"), -5, 14), "lon": _num(c.get("lon"), -82, -66),
+        "lat": _rejilla(c.get("lat"), -5, 14), "lon": _rejilla(c.get("lon"), -82, -66),
     }
     if r["lat"] is None or r["lon"] is None:         # ubicación: las dos coordenadas o ninguna
         r["lat"] = r["lon"] = None

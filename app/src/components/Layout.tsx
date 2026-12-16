@@ -26,7 +26,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const presentacion = pathname === "/charla";
   const app = APP.includes(pathname);
   return (
-    <div className="relative min-h-[100dvh] overflow-x-hidden">
+    <div className="relative min-h-[100dvh] overflow-x-clip">
       <a href="#contenido" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded focus:bg-hueso focus:px-3 focus:py-2 focus:text-noche">
         Saltar al contenido
       </a>
@@ -131,7 +131,7 @@ function AvisoUbicacion() {
         <Icon nombre="ubicacion" className="mt-0.5 h-5 w-5 shrink-0 text-onda" />
         <p className="text-[14px] leading-snug text-hueso/80">
           Si su navegador lo permite, SismoAlerta usa su ubicación para calcular <strong className="text-hueso">su</strong> cuenta regresiva
-          y, durante la charla, mostrar un punto aproximado (±1 km) en el mapa del presentador. Nada más.{" "}
+          y, durante la charla, mostrar un punto aproximado (a unos 5 km) en el mapa del presentador. Nada más.{" "}
           <Link to="/privacidad" onClick={cerrar} className="text-onda underline underline-offset-2">Privacidad</Link>
         </p>
       </div>

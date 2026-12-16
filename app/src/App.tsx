@@ -1,15 +1,21 @@
+import { lazy, Suspense } from "react";
 import { Link, Route, Routes } from "react-router-dom";
 import { SismoAlertaProvider } from "./hooks/SismoAlerta";
 import { Layout } from "./components/Layout";
 import Monitor from "./pages/Monitor";
-import SimuladorPagina from "./pages/SimuladorPagina";
-import DiezAgosto from "./pages/DiezAgosto";
-import ComoFunciona from "./pages/ComoFunciona";
-import QueHacer from "./pages/QueHacer";
 import Ajustes from "./pages/Ajustes";
-import Charla from "./pages/Charla";
-import Admin from "./pages/Admin";
-import Privacidad from "./pages/Privacidad";
+// el monitor carga primero; el resto de páginas se descarga al abrirlas (el celular arranca más rápido)
+const SimuladorPagina = lazy(() => import("./pages/SimuladorPagina"));
+const DiezAgosto = lazy(() => import("./pages/DiezAgosto"));
+const ComoFunciona = lazy(() => import("./pages/ComoFunciona"));
+const QueHacer = lazy(() => import("./pages/QueHacer"));
+const Charla = lazy(() => import("./pages/Charla"));
+const Admin = lazy(() => import("./pages/Admin"));
+const Privacidad = lazy(() => import("./pages/Privacidad"));
+
+function Cargando() {
+  return <div className="flex min-h-[50vh] items-center justify-center text-[14px] text-hueso/50" role="status">Cargando…</div>;
+}
 
 function NoEncontrada() {
   return (
@@ -25,6 +31,7 @@ export default function App() {
   return (
     <SismoAlertaProvider>
       <Layout>
+        <Suspense fallback={<Cargando />}>
         <Routes>
           <Route path="/" element={<Monitor />} />
           <Route path="/simulador" element={<SimuladorPagina />} />
@@ -37,6 +44,7 @@ export default function App() {
           <Route path="/privacidad" element={<Privacidad />} />
           <Route path="*" element={<NoEncontrada />} />
         </Routes>
+        </Suspense>
       </Layout>
     </SismoAlertaProvider>
   );

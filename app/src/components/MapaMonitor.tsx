@@ -33,6 +33,7 @@ export interface PropsMapa {
   epicentro?: Punto | null;
   epicentroReal?: Punto | null;
   usuario?: Punto | null;
+  etiquetaUsuario?: string;
   puntos?: { id: string; lat: number; lon: number; alerta: boolean }[];
   ciudadDestacada?: string;
   etiquetasCiudad?: Record<string, string>;
@@ -46,16 +47,18 @@ export interface PropsMapa {
   convenciones?: boolean | "compactas";
   /** Rotula el PGA (gal) de las estaciones más fuertes; al acercar, de todas las que se mueven. */
   rotularPga?: boolean;
-  /** Si llega un epicentro, el mapa se acerca a él (como hace JQuake al empezar un sismo). */
+  /** Si llega un epicentro, el mapa se acerca a él (como hace JQuake al empezar un sismo), una vez por evento. */
   seguir?: Punto | null;
+  /** Identificador del evento que se sigue: el acercamiento se hace solo cuando cambia (no en cada actualización). */
+  seguirId?: string | null;
   /** Si existe, la ficha de la estación ofrece abrir su sismograma. */
   onSismograma?: (id: string) => void;
 }
 
 export function MapaMonitor({
-  encuadre = "colombia", intensidades = {}, pgas = {}, frentes, epicentro, epicentroReal, usuario, puntos = [],
+  encuadre = "colombia", intensidades = {}, pgas = {}, frentes, epicentro, epicentroReal, usuario, etiquetaUsuario = "Usted", puntos = [],
   ciudadDestacada, etiquetasCiudad = {}, ciudadesSacudidas = [], onElegir, className = "", titulo = "Mapa sísmico de Colombia",
-  children, controles = true, convenciones = false, rotularPga = false, seguir = null, onSismograma,
+  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma,
 }: PropsMapa) {
   const caja = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -64,7 +67,8 @@ export function MapaMonitor({
   const [zt, setZt] = useState<ZoomTransform>(zoomIdentity);
   const [cursor, setCursor] = useState<Punto | null>(null);
   const [ficha, setFicha] = useState<string | null>(null);
-  const [verConv, setVerConv] = useState(convenciones === true);
+  const [verConv, setVerConv] = useState(convenciones === true && !(typeof window !== "undefined" && window.innerWidth < 640));
+  const tactil = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
   useEffect(() => {
     const el = caja.current;
@@ -75,10 +79,19 @@ export function MapaMonitor({
   }, []);
   useEffect(() => {
     if (!svg.current) return;
-    const z = zoom<SVGSVGElement, unknown>().scaleExtent([0.7, 16]).on("zoom", (ev) => setZt(ev.transform));
+    // En pantallas táctiles un dedo desplaza la PÁGINA (para no quedar atrapado en el mapa) y dos dedos mueven y
+    // acercan el mapa, como en los mapas de Google. Con mouse: arrastrar y rueda, como siempre.
+    const z = zoom<SVGSVGElement, unknown>().scaleExtent([0.7, 16])
+      .filter((ev: Event) => {
+        if (ev.type.startsWith("touch")) return (ev as TouchEvent).touches.length >= 2;
+        const m = ev as MouseEvent;
+        return (!m.ctrlKey || ev.type === "wheel") && !m.button;
+      })
+      .on("zoom", (ev) => setZt(ev.transform));
     zRef.current = z;
     const el = svg.current;
     select(el).call(z).on("dblclick.zoom", null);
+    el.style.touchAction = "pan-x pan-y";
     return () => { select(el).on(".zoom", null); };
   }, []);
 
@@ -100,7 +113,7 @@ export function MapaMonitor({
 
   const seguido = useRef<string | null>(null);
   useEffect(() => {
-    const clave = seguir ? `${seguir.lat.toFixed(1)},${seguir.lon.toFixed(1)}` : null;
+    const clave = seguir ? (seguirId ?? `${seguir.lat.toFixed(1)},${seguir.lon.toFixed(1)}`) : null;
     if (clave === seguido.current) return;
     seguido.current = clave;
     if (!svg.current || !zRef.current) return;
@@ -109,7 +122,7 @@ export function MapaMonitor({
     const [x, y] = proy([seguir.lon, seguir.lat]) ?? [tam.w / 2, tam.h / 2];
     const kk = encuadre === "eje" ? 1.4 : 3.2;
     el.call(zRef.current.transform, zoomIdentity.translate(tam.w / 2 - x * kk, tam.h / 2 - y * kk).scale(kk));
-  }, [seguir, proy, tam, encuadre]);
+  }, [seguir, seguirId, proy, tam, encuadre]);
 
   const k = zt.k;
   const xy = (p: Punto) => proy([p.lon, p.lat]) ?? [0, 0];
@@ -142,7 +155,7 @@ export function MapaMonitor({
   return (
     <div ref={caja} className={`relative overflow-hidden ${className}`} style={{ background: C.mar }}>
       <svg ref={svg} width={tam.w} height={tam.h} viewBox={`0 0 ${tam.w} ${tam.h}`} role="img" aria-label={titulo}
-        className={`block touch-none select-none ${onElegir ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`}
+        className={`block select-none ${onElegir ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`}
         onPointerMove={(e) => setCursor(aGeo(e.clientX, e.clientY))} onPointerLeave={() => setCursor(null)}
         onClick={(e) => { if (onElegir) { const p = aGeo(e.clientX, e.clientY); if (p) onElegir({ lat: +p.lat.toFixed(3), lon: +p.lon.toFixed(3) }); } else setFicha(null); }}>
         <defs>
@@ -192,7 +205,7 @@ export function MapaMonitor({
             // de mayor a menor PGA; se omite el rótulo que choque con uno ya puesto (en píxeles de pantalla)
             const cand = est.filter((e) => (intensidades[e.id] ?? 0) >= 2 && pgas[e.id] !== undefined).sort((a, b) => pgas[b.id] - pgas[a.id]);
             const puestos: [number, number][] = [];
-            const max = k >= 3 ? 40 : k >= 1.6 ? 12 : 5;
+            const max = (k >= 3 ? 40 : k >= 1.6 ? 12 : 5) * (tam.w < 520 ? 0.5 : 1);
             const out: ReactNode[] = [];
             for (const e of cand) {
               if (out.length >= max) break;
@@ -241,7 +254,7 @@ export function MapaMonitor({
               <g transform={`translate(${x} ${y}) scale(${1 / k})`}>
                 <circle r={14} fill="#5AA9DC" fillOpacity=".14" />
                 <circle r={5.5} fill="#5AA9DC" stroke="#fff" strokeWidth={2} />
-                <text x={0} y={22} textAnchor="middle" fontSize={12} fontWeight={600} fill="#5AA9DC" stroke={C.halo} strokeWidth={3.5} paintOrder="stroke" fontFamily={FUENTE}>Usted</text>
+                <text x={0} y={22} textAnchor="middle" fontSize={12} fontWeight={600} fill="#5AA9DC" stroke={C.halo} strokeWidth={3.5} paintOrder="stroke" fontFamily={FUENTE}>{etiquetaUsuario}</text>
               </g>
             );
           })()}
@@ -315,6 +328,11 @@ export function MapaMonitor({
         <span className="text-[11px] font-semibold">N</span>
       </div>
 
+      {controles && tactil && (
+        <p className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded-md bg-noche/85 px-2.5 py-1 text-[12px] text-hueso/70">
+          {onElegir ? "Toque para elegir · dos dedos para mover" : "Dos dedos para mover y acercar"}
+        </p>
+      )}
       {controles && (
         <div className="absolute bottom-5 right-3 z-10 flex flex-col overflow-hidden rounded-md border border-borde bg-noche/90">
           <button type="button" onClick={() => z(1.6)} className="flex h-9 w-9 items-center justify-center text-[18px] text-hueso/80 hover:bg-hueso/10" aria-label="Acercar">+</button>

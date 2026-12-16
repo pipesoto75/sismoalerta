@@ -45,7 +45,7 @@ export default function Privacidad() {
           </p>
           <ul className="list-disc space-y-1.5 pl-5">
             <li><strong>Calcular su cuenta regresiva</strong> para el punto donde está, en su propio teléfono. Para esto se guarda en el teléfono redondeada a unos 100 metros.</li>
-            <li><strong>Mostrar un punto aproximado en el panel del presentador</strong> durante la charla, redondeado a unos 1.000 metros, para ver en vivo hasta dónde llega la alerta. Sin nombre ni número; se borra en 3 horas.</li>
+            <li><strong>Mostrar un punto aproximado en el panel del presentador</strong> durante la charla, ajustado a una rejilla de unos 5 kilómetros (no permite ubicar una casa), para ver en vivo hasta dónde llega la alerta. Sin nombre ni número; se borra en 3 horas.</li>
           </ul>
           <p>
             Si no la permite, todo funciona igual con una ciudad. Puede quitar el permiso cuando quiera desde la configuración del
@@ -68,7 +68,7 @@ export default function Privacidad() {
             <li>el tipo de dispositivo (celular, tableta o computador) y el nombre del navegador, sin versión ni modelo;</li>
             <li>la ciudad elegida para la cuenta regresiva y si el sonido está activo;</li>
             <li>la última alerta recibida, cuánto tardó en llegar y cuántos segundos mostró;</li>
-            <li><strong>si su navegador permite la ubicación</strong> (y usted no desactiva «Aparecer en el mapa del presentador» en Ajustes): su ubicación redondeada a unos 1.000 metros.</li>
+            <li><strong>si su navegador permite la ubicación</strong> (y usted no desactiva «Aparecer en el mapa del presentador» en Ajustes): su ubicación ajustada a una rejilla de unos 5 kilómetros. El servidor vuelve a redondearla así, aunque le llegue más precisa.</li>
           </ul>
           <p>No se envía su dirección IP como dato del reporte, ni su nombre, ni nada que permita identificarlo directamente.</p>
         </Bloque>

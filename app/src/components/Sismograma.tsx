@@ -36,6 +36,12 @@ export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: stri
     Promise.all([cargarIndice(), cargarTraza(id)]).then(([i, tr]) => { if (vivo) { setIndice(i); setTraza(tr); } }).catch(() => vivo && setError(true));
     return () => { vivo = false; };
   }, [id]);
+  useEffect(() => {
+    if (!onCerrar) return;
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") onCerrar(); };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [onCerrar]);
   useEffect(() => { setSeguir(t !== null && crecer); }, [t !== null]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const el = caja.current;

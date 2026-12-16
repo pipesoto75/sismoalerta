@@ -5,7 +5,7 @@ import { Reloj } from "../lib/reloj";
 import { mensajesSimulados, reproducir, type VersionGrabada } from "../lib/simulacion";
 import { activarAudio, audioActivo, detenerSirenaMp3, hablar, mantenerPantalla, sirenaMp3, vibrar } from "../lib/sonido";
 import { CIUDADES, type Alerta, type Lugar, type MensajeSismo } from "../lib/tipos";
-import { dentroDeColombia, redondear, type Posicion } from "../lib/ubicacion";
+import { dentroDeColombia, paraPanel, redondear, type Posicion } from "../lib/ubicacion";
 import type { Escenario } from "../lib/escenario";
 import diezago from "../data/diezago.json";
 import { cargarRepeticion } from "../lib/repeticion";
@@ -21,7 +21,7 @@ export interface Preferencias {
   sonido: boolean;
   vibracion: boolean;
   voz: boolean;
-  /** Mostrar un punto aproximado (±1 km) en el panel de la charla cuando el navegador permite la ubicación. */
+  /** Mostrar un punto aproximado (≈ 5 km) en el panel de la charla cuando el navegador permite la ubicación. */
   compartir: boolean;
 }
 
@@ -301,7 +301,7 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     const a = alertaPrincipal(s.e);
     const ahoraS = reloj.current.ahora();
-    const pos = prefs.compartir && ubicacion ? redondear(ubicacion, 2) : null;
+    const pos = prefs.compartir && ubicacion ? paraPanel(ubicacion) : null;
     const seg = a ? segundosParaS(a, prefs.ciudad, ahoraS) : null;
     try {
       ws.send(JSON.stringify({

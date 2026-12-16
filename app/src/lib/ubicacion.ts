@@ -51,5 +51,9 @@ export function ciudadMasCercana(p: Posicion): { ciudad: Ciudad; km: number } {
 /** Colombia continental con un margen: fuera de aquí la cuenta no tiene sentido. */
 export const dentroDeColombia = (p: Posicion) => p.lat > -4.5 && p.lat < 13.5 && p.lon > -82 && p.lon < -66.5;
 
-/** Redondeo para guardar o compartir: 3 decimales ≈ 100 m (en el teléfono), 2 decimales ≈ 1 km (panel). */
+/** Redondeo para guardar en el teléfono: 3 decimales ≈ 100 m. */
 export const redondear = (p: Posicion, dec: number): Posicion => ({ lat: +p.lat.toFixed(dec), lon: +p.lon.toFixed(dec) });
+/** Lo único que sale del teléfono: la posición en una rejilla de 0,05° (≈ 5 km). Basta para el mapa de la charla y no ubica una casa. */
+export const PASO_PANEL = 0.05;
+export const paraPanel = (p: Posicion): Posicion => ({
+  lat: +(Math.round(p.lat / PASO_PANEL) * PASO_PANEL).toFixed(2), lon: +(Math.round(p.lon / PASO_PANEL) * PASO_PANEL).toFixed(2) });

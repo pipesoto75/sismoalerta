@@ -26,7 +26,7 @@ export default function Charla() {
           <span className="font-display text-[26px] font-bold">Sismo<span className="text-magma">Alerta</span></span>
         </Link>
         <div className="flex items-center gap-2">
-          <EstadoConexion detallado />
+          <span className="hidden sm:inline-flex"><EstadoConexion detallado /></span>
           <button type="button" className="btn-o hidden px-3 md:inline-flex" onClick={pantallaCompleta} aria-label="Pantalla completa"><Icon nombre="expandir" /></button>
         </div>
       </div>
@@ -52,7 +52,7 @@ export default function Charla() {
           {alerta && <p className="mt-6 font-mono text-[15px] text-magma">Alerta activa: {alerta.id} v{alerta.version}</p>}
         </div>
         <div className="flex flex-col items-center gap-5">
-          <div className="w-full max-w-[420px] rounded-lg bg-hueso p-4 shadow-[0_0_80px_rgba(255,85,51,0.25)]">
+          <div className="w-full max-w-[420px] rounded-lg bg-hueso p-4">
             {qr ? <div className="[&>svg]:h-auto [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr }} /> : <div className="aspect-square" />}
           </div>
           <p className="break-all text-center font-mono text-[clamp(1rem,1.6vw,1.4rem)]">{url.replace(/^https?:\/\//, "")}</p>

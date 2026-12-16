@@ -78,6 +78,9 @@ class SismoAlertaStack(Stack):
                                 disconnect_route_options=apigw.WebSocketRouteOptions(
                                     integration=integ.WebSocketLambdaIntegration("IntDesconectar", desconectar)))
         etapa = apigw.WebSocketStage(self, "Etapa", web_socket_api=ws, stage_name="demo", auto_deploy=True)
+        # límite de mensajes: alcanza de sobra para un auditorio y frena a quien quiera inundar la tabla con reportes
+        etapa.node.default_child.add_property_override(
+            "DefaultRouteSettings", {"ThrottlingRateLimit": 100, "ThrottlingBurstLimit": 200})
 
         # ruta rápida: el detector también envía directo a los navegadores
         contenedor.add_environment("CONEXIONES", conexiones.table_name)
@@ -110,6 +113,9 @@ class SismoAlertaStack(Stack):
         api.add_routes(path="/admin/estado", methods=[apigw.HttpMethod.GET], integration=int_admin)
         api.add_routes(path="/admin/prueba", methods=[apigw.HttpMethod.POST], integration=int_admin)
         api.add_routes(path="/admin/simulacro", methods=[apigw.HttpMethod.POST], integration=int_admin)
+        # el panel consulta cada 2 s; más que esto solo puede ser alguien probando claves
+        api.default_stage.node.default_child.add_property_override(
+            "DefaultRouteSettings", {"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 20})
 
         CfnOutput(self, "UrlApi", value=api.api_endpoint)
         CfnOutput(self, "UrlWebSocket", value=etapa.url)

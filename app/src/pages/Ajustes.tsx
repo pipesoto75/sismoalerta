@@ -74,7 +74,7 @@ export default function Ajustes() {
           <div className="mt-4">
             <Interruptor icono="mapa" activo={s.prefs.compartir} onCambio={(v) => s.cambiarPrefs({ compartir: v })}
               etiqueta="Aparecer en el mapa del presentador"
-              descripcion="Si el navegador permite la ubicación: un punto aproximado (±1 km) en el panel de la charla, sin nombre ni número. Se borra en 3 horas." />
+              descripcion="Si el navegador permite la ubicación: un punto aproximado (a unos 5 km) en el panel de la charla, sin nombre ni número. Se borra en 3 horas." />
             <p className="mt-2 text-[13px] text-hueso/50">Más detalles en la <Link to="/privacidad" className="underline underline-offset-2 hover:text-magma">política de privacidad</Link>.</p>
           </div>
         </div>

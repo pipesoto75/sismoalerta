@@ -214,3 +214,18 @@ describe("repetición del 10 de agosto", () => {
     expect(max(despues.mmi)).toBeGreaterThan(5);
   });
 });
+
+describe("simulador: lugares y coordenadas", () => {
+  it("busca sin tildes y lee coordenadas escritas a mano", async () => {
+    const { buscarLugar, leerCoordenada } = await import("./lugares");
+    expect(buscarLugar("bogota")[0].nombre).toBe("Bogotá");
+    expect(buscarLugar("palmar")[0].nombre).toBe("San José del Palmar");
+    expect(buscarLugar("")).toEqual([]);
+    expect(leerCoordenada("4,86", "lat")).toBe(4.86);
+    expect(leerCoordenada("76.25", "lon")).toBe(-76.25);
+    expect(leerCoordenada("76.25 O", "lon")).toBe(-76.25);
+    expect(leerCoordenada("-76.25", "lon")).toBe(-76.25);
+    expect(leerCoordenada("40", "lat")).toBeNull();
+    expect(leerCoordenada("abc", "lon")).toBeNull();
+  });
+});
