@@ -61,10 +61,10 @@ class SismoAlertaStack(Stack):
                            min_healthy_percent=0, circuit_breaker=ecs.DeploymentCircuitBreaker(rollback=True))
 
         # ---------- WebSocket
-        def fn(nombre, archivo, env):
+        def fn(nombre, archivo, env, segundos=10):
             return lambda_.Function(self, nombre, runtime=lambda_.Runtime.PYTHON_3_12,
                                     architecture=lambda_.Architecture.ARM_64, handler=f"{archivo}.handler",
-                                    code=lambda_.Code.from_asset(LAMBDAS), timeout=Duration.seconds(10),
+                                    code=lambda_.Code.from_asset(LAMBDAS), timeout=Duration.seconds(segundos),
                                     memory_size=256, environment=env,
                                     log_retention=logs.RetentionDays.ONE_WEEK)
         env = {"CONEXIONES": conexiones.table_name}
@@ -110,12 +110,22 @@ class SismoAlertaStack(Stack):
                                 allow_origins=["*"], allow_methods=[apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST],
                                 allow_headers=["x-clave-admin", "content-type"], max_age=Duration.hours(1)))
         int_admin = integ.HttpLambdaIntegration("IntAdmin", admin)
-        api.add_routes(path="/admin/estado", methods=[apigw.HttpMethod.GET], integration=int_admin)
-        api.add_routes(path="/admin/prueba", methods=[apigw.HttpMethod.POST], integration=int_admin)
-        api.add_routes(path="/admin/simulacro", methods=[apigw.HttpMethod.POST], integration=int_admin)
-        # el panel consulta cada 2 s; más que esto solo puede ser alguien probando claves
+        rutas_admin = [
+            *api.add_routes(path="/admin/estado", methods=[apigw.HttpMethod.GET], integration=int_admin),
+            *api.add_routes(path="/admin/prueba", methods=[apigw.HttpMethod.POST], integration=int_admin),
+            *api.add_routes(path="/admin/simulacro", methods=[apigw.HttpMethod.POST], integration=int_admin)]
+        # catálogo público de sismos recientes (SGC, con el USGS de respaldo)
+        catalogo = fn("Catalogo", "sismos", {}, segundos=15)
+        api.add_routes(path="/sismos", methods=[apigw.HttpMethod.GET], integration=integ.HttpLambdaIntegration("IntCatalogo", catalogo))
+        # límites: el catálogo lo abre todo el auditorio a la vez; el panel consulta cada 2 s y más que eso solo puede
+        # ser alguien probando claves
+        lento = {"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 20}
         api.default_stage.node.default_child.add_property_override(
-            "DefaultRouteSettings", {"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 20})
+            "DefaultRouteSettings", {"ThrottlingRateLimit": 50, "ThrottlingBurstLimit": 100})
+        api.default_stage.node.default_child.add_property_override(
+            "RouteSettings", {"GET /admin/estado": lento, "POST /admin/prueba": lento, "POST /admin/simulacro": lento})
+        for r in rutas_admin:  # la etapa solo puede limitar rutas que ya existen
+            api.default_stage.node.add_dependency(r)
 
         CfnOutput(self, "UrlApi", value=api.api_endpoint)
         CfnOutput(self, "UrlWebSocket", value=etapa.url)

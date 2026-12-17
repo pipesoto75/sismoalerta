@@ -55,12 +55,25 @@ export interface PropsMapa {
   onSismograma?: (id: string) => void;
   /** Espacio tapado abajo (p. ej. por la hoja del celular): los controles del mapa suben esa cantidad. */
   margenInferior?: number;
+  /** Sismos del catálogo: círculo por magnitud, color por profundidad. */
+  sismos?: { id: string; lat: number; lon: number; mag: number; prof: number }[];
+  sismoElegido?: string | null;
+  onSismo?: (id: string) => void;
+  /** Ocultar las estaciones (p. ej. en el catálogo de sismos). */
+  sinEstaciones?: boolean;
 }
+
+/** Color por profundidad del foco, como en los catálogos: superficial cálido, profundo frío. */
+export const colorProfundidad = (km: number) =>
+  km < 30 ? "#E5392B" : km < 70 ? "#EE9A2E" : km < 150 ? "#E3C93B" : km < 300 ? "#4DB37A" : "#4C7BC4";
+export const RANGOS_PROFUNDIDAD = [
+  { txt: "0–30 km", km: 10 }, { txt: "30–70 km", km: 50 }, { txt: "70–150 km", km: 100 }, { txt: "150–300 km", km: 200 }, { txt: "> 300 km", km: 400 },
+];
 
 export function MapaMonitor({
   encuadre = "colombia", intensidades = {}, pgas = {}, frentes, epicentro, epicentroReal, usuario, etiquetaUsuario = "Usted", puntos = [],
   ciudadDestacada, etiquetasCiudad = {}, ciudadesSacudidas = [], onElegir, className = "", titulo = "Mapa sísmico de Colombia",
-  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma, margenInferior = 0,
+  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma, margenInferior = 0, sismos = [], sismoElegido = null, onSismo, sinEstaciones = false,
 }: PropsMapa) {
   const caja = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -184,13 +197,13 @@ export function MapaMonitor({
             </g>
           )}
 
-          {est.map((e) => {
+          {!sinEstaciones && est.map((e) => {
             const m = intensidades[e.id];
             if (!m || m < 3) return null;
             const [x, y] = xy(e);
             return <circle key={`h-${e.id}`} cx={x} cy={y} r={(4 + 2.6 * m) / k} fill={`url(#halo-${grado(m).grado})`} />;
           })}
-          {est.map((e) => {
+          {!sinEstaciones && est.map((e) => {
             const m = intensidades[e.id];
             const activa = m !== undefined && m >= 1.6;
             const [x, y] = xy(e);
@@ -223,6 +236,20 @@ export function MapaMonitor({
             }
             return out;
           })()}
+
+          {[...sismos].sort((a, b) => (a.id === sismoElegido ? 1 : b.id === sismoElegido ? -1 : b.mag - a.mag)).map((q) => {
+            const [x, y] = xy(q);
+            const r = Math.max(2.5, 1.6 * Math.pow(1.75, q.mag - 1));
+            const sel = q.id === sismoElegido;
+            return (
+              <g key={q.id} transform={`translate(${x} ${y}) scale(${1 / k})`} className={onSismo ? "cursor-pointer" : ""}
+                onClick={(ev) => { if (onSismo) { ev.stopPropagation(); onSismo(q.id); } }}>
+                {sel && <circle r={r + 7} fill="none" stroke="#fff" strokeWidth={1.6} />}
+                <circle r={Math.max(r, 7)} fill="transparent" />
+                <circle r={r} fill={colorProfundidad(q.prof)} fillOpacity={sel ? 0.95 : 0.6} stroke={sel ? "#fff" : "#0B0D10"} strokeWidth={sel ? 1.8 : 0.8} />
+              </g>
+            );
+          })}
 
           {puntos.map((p) => {
             const [x, y] = xy(p);

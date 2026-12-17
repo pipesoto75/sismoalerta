@@ -6,6 +6,7 @@ import Monitor from "./pages/Monitor";
 import Ajustes from "./pages/Ajustes";
 // el monitor carga primero; el resto de páginas se descarga al abrirlas (el celular arranca más rápido)
 const SimuladorPagina = lazy(() => import("./pages/SimuladorPagina"));
+const Sismos = lazy(() => import("./pages/Sismos"));
 const DiezAgosto = lazy(() => import("./pages/DiezAgosto"));
 const ComoFunciona = lazy(() => import("./pages/ComoFunciona"));
 const QueHacer = lazy(() => import("./pages/QueHacer"));
@@ -35,6 +36,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Monitor />} />
           <Route path="/simulador" element={<SimuladorPagina />} />
+          <Route path="/sismos" element={<Sismos />} />
           <Route path="/10-de-agosto" element={<DiezAgosto />} />
           <Route path="/como-funciona" element={<ComoFunciona />} />
           <Route path="/que-hacer" element={<QueHacer />} />

@@ -87,3 +87,27 @@ def test_repeticion_del_10_de_agosto():
             admin.validar_simulacro(malo); assert False
         except ValueError:
             pass
+
+
+def test_catalogo_lee_el_formato_del_sgc_y_cae_al_usgs(monkeypatch):
+    import importlib, json as _j
+    sis = importlib.reload(importlib.import_module("sismos"))
+    texto = ("#EventID|Time|Latitude|Longitude|Depth/km|Author|Catalog|Contributor|ContributorID|MagType|Magnitude|MagAuthor|EventLocationName\n"
+             "SGC2026pqrs|2026-08-10T12:34:28.5|4.86|-76.25|116.0|SGC|SGC|SGC|x|Mw|7.4|SGC|San José del Palmar - Chocó, Colombia\n"
+             "malo|no-es-fecha|x|y|z|a|b|c|d|e|f|g|h\n")
+    monkeypatch.setattr(sis, "_bajar", lambda url, p, segundos=6: texto)
+    r = sis.handler({"queryStringParameters": {"dias": "500", "mmin": "-3"}}, None)
+    d = _j.loads(r["body"])
+    assert r["statusCode"] == 200 and d["fuente"].startswith("Servicio Geológico") and d["dias"] == 31 and d["mmin"] == 0
+    assert d["sismos"] == [{"id": "SGC2026pqrs", "t": 1786365268.5, "lat": 4.86, "lon": -76.25, "prof": 116.0, "mag": 7.4,
+                            "tipoMag": "Mw", "lugar": "San José del Palmar - Chocó, Colombia"}]
+
+    sis.CACHE.clear()
+    def bajar(url, p, segundos=6):
+        if "sgc" in url:
+            raise TimeoutError
+        return _j.dumps({"features": [{"id": "us1", "properties": {"time": 1786365268500, "mag": 7.4, "magType": "mww", "place": "Colombia"},
+                                        "geometry": {"coordinates": [-76.26, 4.86, 116.0]}}]})
+    monkeypatch.setattr(sis, "_bajar", bajar)
+    d = _j.loads(sis.handler({}, None)["body"])
+    assert d["fuente"].startswith("USGS") and d["sismos"][0]["mag"] == 7.4

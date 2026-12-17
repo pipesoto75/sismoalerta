@@ -1,7 +1,7 @@
 """¿Qué estaciones de Colombia y alrededores transmiten EN VIVO y en abierto ahora mismo?
 
     python scripts/probar_vivo.py            # consulta los servidores y escribe datos/vivo/estaciones_vivo.csv
-    python scripts/probar_vivo.py --escuchar 60   # además recibe 60 s de señal para comprobar el retraso real
+    python scripts/probar_vivo.py --escuchar 90   # escucha más tiempo en EarthScope (por defecto 45 s)
 
 Consulta los servidores SeedLink públicos (sin clave) y cruza la lista con las coordenadas de cada estación
 (servicio FDSN de cada centro de datos). Se queda con las que están dentro del recuadro de Colombia y vecinos
@@ -39,7 +39,7 @@ def coordenadas(url_fdsn: str) -> dict[tuple[str, str], tuple[float, float, str]
         return {}
     out = {}
     for fila in csv.reader(io.StringIO(texto), delimiter="|"):
-        if not fila or fila[0].startswith("#") or len(fila) < 6:
+        if not fila or fila[0].lstrip().startswith("#") or len(fila) < 6:
             continue
         out[(fila[0].strip(), fila[1].strip())] = (float(fila[2]), float(fila[3]), fila[5].strip())
     return out
@@ -56,19 +56,61 @@ def flujos(host: str, puerto: int) -> dict[tuple[str, str], set[str]]:
     return out
 
 
+def escuchando(host: str, puerto: int, estaciones, segundos: int) -> dict[tuple[str, str], tuple[set[str], list[float]]]:
+    """Para servidores que no responden a la consulta INFO (EarthScope): se pide la componente vertical de cada
+    estación del recuadro y se anota cuáles mandan datos en `segundos`, y con qué retraso."""
+    import threading
+    from obspy.clients.seedlink.easyseedlink import create_client
+    llegaron: dict[tuple[str, str], tuple[set[str], list[float]]] = {}
+
+    def llega(tr):
+        k = (tr.stats.network, tr.stats.station)
+        canales, retrasos = llegaron.setdefault(k, (set(), []))
+        canales.add(tr.stats.channel)
+        retrasos.append(time.time() - tr.stats.endtime.timestamp)
+
+    cli = create_client(f"{host}:{puerto}", on_data=llega)
+    for red, est in estaciones:
+        for sel in ("?HZ", "HNZ"):
+            try:
+                cli.select_stream(red, est, sel)
+            except Exception:  # noqa: BLE001
+                pass
+    hilo = threading.Thread(target=cli.run, daemon=True)
+    hilo.start()
+    print(f"   escuchando {segundos} s a {len(estaciones)} estaciones del recuadro…")
+    time.sleep(segundos)
+    try:
+        cli.close()
+    except Exception:  # noqa: BLE001
+        pass
+    return llegaron
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--escuchar", type=int, default=0, help="segundos de señal a recibir para medir el retraso")
+    ap.add_argument("--escuchar", type=int, default=45, help="segundos de escucha en servidores sin lista (EarthScope)")
     a = ap.parse_args()
     filas = []
     for nombre, host, puerto, fdsn in SERVIDORES:
         print(f"== {nombre} ({host}:{puerto})")
+        coords = coordenadas(fdsn)
         try:
             vivos = flujos(host, puerto)
         except Exception as e:  # noqa: BLE001
-            print(f"   no responde: {e}")
-            continue
-        coords = coordenadas(fdsn)
+            print(f"   la consulta de la lista no funcionó ({type(e).__name__}); pruebo escuchando directamente")
+            if not coords:
+                print("   sin lista de estaciones del recuadro: no se puede probar")
+                continue
+            try:
+                oidas = escuchando(host, puerto, list(coords), max(30, a.escuchar or 45))
+            except Exception as e2:  # noqa: BLE001
+                print(f"   no responde: {e2}")
+                continue
+            vivos = {k: v[0] for k, v in oidas.items()}
+            for k, (_c, r) in oidas.items():
+                r.sort()
+                print(f"   {k[0]}.{k[1]:<8} retraso mediano {r[len(r) // 2]:5.1f} s")
         n = 0
         for (red, est), canales in sorted(vivos.items()):
             if (red, est) not in coords:
@@ -97,27 +139,6 @@ def main():
     print(f"\nTotal: {len(filas)} estaciones · " + ", ".join(f"{k}: {v}" for k, v in sorted(por_red.items(), key=lambda kv: -kv[1])))
     print("Guardado en datos/vivo/estaciones_vivo.csv")
 
-    if a.escuchar:
-        from obspy.clients.seedlink.easyseedlink import create_client
-        retrasos = defaultdict(list)
-        fin = time.time() + a.escuchar
-        principal = [x for x in filas if x["fuente"] == "EarthScope"][:40]
-        if principal:
-            def llega(tr):
-                retrasos[f"{tr.stats.network}.{tr.stats.station}"].append(time.time() - tr.stats.endtime.timestamp)
-                if time.time() > fin:
-                    raise KeyboardInterrupt
-            cli = create_client("rtserve.earthscope.org:18000", on_data=llega)
-            for x in principal:
-                cli.select_stream(x["red"], x["estacion"], x["canal"])
-            print(f"\nEscuchando {a.escuchar} s de {len(principal)} estaciones de EarthScope…")
-            try:
-                cli.run()
-            except KeyboardInterrupt:
-                pass
-            for k, v in sorted(retrasos.items(), key=lambda kv: sorted(kv[1])[len(kv[1]) // 2]):
-                v = sorted(v)
-                print(f"  {k:<12} retraso mediano {v[len(v) // 2]:5.1f} s  ({len(v)} paquetes)")
     return 0
 
 

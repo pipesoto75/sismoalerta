@@ -10,13 +10,14 @@ import diezago from "../data/diezago.json";
 
 const NAV: { a: string; txt: string; corto: string; icono: NombreIcono }[] = [
   { a: "/", txt: "Monitor", corto: "Monitor", icono: "onda" },
+  { a: "/sismos", txt: "Sismos", corto: "Sismos", icono: "lista" },
   { a: "/simulador", txt: "Simulador", corto: "Simular", icono: "mapa" },
   { a: "/10-de-agosto", txt: "10 de agosto", corto: "10 ago", icono: "historial" },
   { a: "/como-funciona", txt: "Cómo funciona", corto: "Cómo", icono: "chip" },
   { a: "/que-hacer", txt: "Qué hacer", corto: "Qué hacer", icono: "escudo" },
 ];
 /** Páginas tipo aplicación: ocupan la pantalla y no llevan pie de página. */
-const APP = ["/", "/simulador", "/admin"];
+const APP = ["/", "/simulador", "/admin", "/sismos"];
 
 export function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
@@ -88,19 +89,46 @@ function Cabecera() {
 }
 
 function NavMovil() {
+  const [mas, setMas] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => setMas(false), [pathname]);
+  const principales = NAV.slice(0, 4);
+  const otras = [NAV[5], NAV[4], { a: "/ajustes", txt: "Ajustes", corto: "Ajustes", icono: "ajustes" as NombreIcono },
+    { a: "/privacidad", txt: "Privacidad", corto: "Privacidad", icono: "candado" as NombreIcono }];
+  const enOtra = otras.some((o) => o.a === pathname);
   return (
-    <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-40 border-t border-borde bg-noche pb-[env(safe-area-inset-bottom)] lg:hidden">
-      <ul className="grid grid-cols-5">
-        {[NAV[0], NAV[1], NAV[2], NAV[4], { a: "/ajustes", txt: "Ajustes", corto: "Ajustes", icono: "ajustes" as NombreIcono }].map((n) => (
-          <li key={n.a}>
-            <NavLink to={n.a} end className={({ isActive }) =>
-              `flex min-h-[56px] flex-col items-center justify-center gap-1 border-t-2 text-[11.5px] font-medium ${isActive ? "border-magma text-hueso" : "border-transparent text-hueso/50"}`}>
-              <Icon nombre={n.icono} className="h-[19px] w-[19px]" />{n.corto}
-            </NavLink>
+    <>
+      {mas && <button type="button" aria-label="Cerrar el menú" className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setMas(false)} />}
+      <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-50 border-t border-borde bg-noche pb-[env(safe-area-inset-bottom)] lg:hidden">
+        {mas && (
+          <ul className="border-b border-borde py-1">
+            {otras.map((n) => (
+              <li key={n.a}>
+                <NavLink to={n.a} className={({ isActive }) => `flex min-h-[50px] items-center gap-3 px-5 text-[15px] ${isActive ? "text-hueso" : "text-hueso/75"}`}>
+                  <Icon nombre={n.icono} className="h-5 w-5" />{n.txt}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        )}
+        <ul className="grid grid-cols-5">
+          {principales.map((n) => (
+            <li key={n.a}>
+              <NavLink to={n.a} end className={({ isActive }) =>
+                `flex min-h-[56px] flex-col items-center justify-center gap-1 border-t-2 text-[11.5px] font-medium ${isActive ? "border-magma text-hueso" : "border-transparent text-hueso/50"}`}>
+                <Icon nombre={n.icono} className="h-[19px] w-[19px]" />{n.corto}
+              </NavLink>
+            </li>
+          ))}
+          <li>
+            <button type="button" onClick={() => setMas((v) => !v)} aria-expanded={mas}
+              className={`flex min-h-[56px] w-full flex-col items-center justify-center gap-1 border-t-2 text-[11.5px] font-medium ${enOtra || mas ? "border-magma text-hueso" : "border-transparent text-hueso/50"}`}>
+              <Icon nombre="mas" className="h-[19px] w-[19px]" />Más
+            </button>
           </li>
-        ))}
-      </ul>
-    </nav>
+        </ul>
+      </nav>
+    </>
   );
 }
 

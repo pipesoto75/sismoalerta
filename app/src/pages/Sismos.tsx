@@ -1,0 +1,206 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { URL_API, useSismo } from "../hooks/SismoAlerta";
+import { MapaMonitor, colorProfundidad, RANGOS_PROFUNDIDAD } from "../components/MapaMonitor";
+import { Hoja, useEsMovil, type Posicion as PosHoja } from "../components/Hoja";
+import { Icon } from "../components/Icon";
+import { fmt } from "../components/ui";
+import { distanciaGrados, KM_POR_GRADO } from "../lib/tiempos";
+
+interface Sismo { id: string; t: number; lat: number; lon: number; prof: number; mag: number; tipoMag: string; lugar: string }
+interface Catalogo { fuente: string; actualizado: number; dias: number; mmin: number; sismos: Sismo[] }
+
+const PERIODOS = [{ dias: 1, txt: "24 h" }, { dias: 7, txt: "7 días" }, { dias: 30, txt: "30 días" }];
+const MAGS = [2, 3, 4, 5];
+const FECHA = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Bogota" });
+
+function hace(seg: number) {
+  if (seg < 90) return "hace un momento";
+  if (seg < 3600) return `hace ${Math.round(seg / 60)} min`;
+  if (seg < 86400) return `hace ${Math.round(seg / 3600)} h`;
+  const d = Math.round(seg / 86400);
+  return `hace ${d} ${d === 1 ? "día" : "días"}`;
+}
+
+/** Sismos recientes en Colombia según el catálogo del Servicio Geológico Colombiano (o del USGS si el SGC no responde). */
+export default function Sismos() {
+  const s = useSismo();
+  const movil = useEsMovil();
+  const [dias, setDias] = useState(7);
+  const [mmin, setMmin] = useState(2);
+  const [cat, setCat] = useState<Catalogo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const [elegido, setElegido] = useState<string | null>(null);
+  const [hoja, setHoja] = useState<PosHoja>("media");
+
+  useEffect(() => {
+    if (!URL_API) { setError("Esta copia de la app no tiene configurada la API."); return; }
+    let vivo = true;
+    const clave = `sismoalerta.catalogo.${dias}.${mmin}`;
+    try { const c = JSON.parse(localStorage.getItem(clave) ?? "null"); if (c?.sismos) setCat(c); } catch { /* nada guardado */ }
+    const traer = async () => {
+      setCargando(true);
+      try {
+        const r = await fetch(`${URL_API.replace(/\/$/, "")}/sismos?dias=${dias}&mmin=${mmin}`);
+        if (!r.ok) throw new Error(String(r.status));
+        const d = (await r.json()) as Catalogo;
+        if (!vivo) return;
+        setCat(d); setError(null);
+        try { localStorage.setItem(clave, JSON.stringify(d)); } catch { /* lleno o privado */ }
+      } catch {
+        if (vivo) setError("No se pudo consultar el catálogo. Se muestra lo último guardado, si hay.");
+      } finally {
+        if (vivo) setCargando(false);
+      }
+    };
+    traer();
+    const id = setInterval(traer, 60_000);
+    return () => { vivo = false; clearInterval(id); };
+  }, [dias, mmin]);
+
+  const lista = useMemo(() => cat?.sismos ?? [], [cat]);
+  const sel = lista.find((x) => x.id === elegido) ?? null;
+  const stats = useMemo(() => {
+    if (!lista.length) return null;
+    const max = lista.reduce((a, b) => (b.mag > a.mag ? b : a));
+    const sup = lista.filter((x) => x.prof < 70).length;
+    return { n: lista.length, max, sup, ultimo: lista[0] };
+  }, [lista]);
+  const distUsuario = (q: Sismo) => (s.ubicacion ? distanciaGrados(s.ubicacion.lat, s.ubicacion.lon, q.lat, q.lon) * KM_POR_GRADO : null);
+
+  const filtros = (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex overflow-hidden rounded-md border border-borde" role="group" aria-label="Periodo">
+        {PERIODOS.map((p) => (
+          <button key={p.dias} type="button" onClick={() => setDias(p.dias)} aria-pressed={dias === p.dias}
+            className={`min-h-[36px] px-3 text-[13.5px] ${dias === p.dias ? "bg-hueso text-noche" : "text-hueso/65"}`}>{p.txt}</button>
+        ))}
+      </div>
+      <div className="flex overflow-hidden rounded-md border border-borde" role="group" aria-label="Magnitud mínima">
+        {MAGS.map((m) => (
+          <button key={m} type="button" onClick={() => setMmin(m)} aria-pressed={mmin === m}
+            className={`min-h-[36px] px-2.5 font-mono text-[13px] ${mmin === m ? "bg-hueso text-noche" : "text-hueso/65"}`}>M{m}+</button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const resumen = (
+    <div className="space-y-3 px-4 pb-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-[16px] font-semibold">Sismos en Colombia</p>
+        <p className="text-[12.5px] text-hueso/55">{cargando ? "Actualizando…" : stats ? `${stats.n} sismos` : ""}</p>
+      </div>
+      {filtros}
+    </div>
+  );
+
+  const ficha = sel && (
+    <div className="absolute inset-x-3 top-3 z-20 rounded-md border border-borde bg-noche/95 p-3 shadow-lg sm:left-3 sm:right-auto sm:w-[380px]">
+      <div className="flex items-start gap-3">
+        <Magnitud m={sel.mag} prof={sel.prof} grande />
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-semibold leading-snug">{sel.lugar || "Sin nombre de lugar"}</p>
+          <p className="text-[13px] text-hueso/60">{FECHA.format(new Date(sel.t * 1000))} · {hace(s.ahora - sel.t)}</p>
+        </div>
+        <button type="button" onClick={() => setElegido(null)} className="text-hueso/50 hover:text-hueso" aria-label="Cerrar">✕</button>
+      </div>
+      <dl className="mt-3 grid grid-cols-3 gap-2 text-[13px]">
+        <div><dt className="text-hueso/50">Profundidad</dt><dd className="font-mono">{fmt(sel.prof, 0)} km</dd></div>
+        <div><dt className="text-hueso/50">Magnitud</dt><dd className="font-mono">{fmt(sel.mag)} {sel.tipoMag}</dd></div>
+        <div><dt className="text-hueso/50">{distUsuario(sel) !== null ? "De usted" : "Posición"}</dt>
+          <dd className="font-mono">{distUsuario(sel) !== null ? `${fmt(distUsuario(sel)!, 0)} km` : `${sel.lat.toFixed(2)}, ${sel.lon.toFixed(2)}`}</dd></div>
+      </dl>
+      <Link to={`/simulador?lat=${sel.lat}&lon=${sel.lon}&prof=${sel.prof}&mag=${sel.mag}&nombre=${encodeURIComponent(`M ${fmt(sel.mag)} · ${sel.lugar || "catálogo SGC"}`.slice(0, 60))}`}
+        className="btn-o mt-3 w-full"><Icon nombre="mapa" className="h-4 w-4" />Simular este sismo y su alerta</Link>
+    </div>
+  );
+
+  const detalle = (
+    <div className="space-y-4 p-4">
+      {error && <p className="rounded-md border border-magma/40 bg-magma/[0.06] px-3 py-2 text-[13px] text-hueso/80">{error}</p>}
+      {stats && (
+        <div className="grid grid-cols-3 gap-2">
+          <Cifra k="Sismos" v={String(stats.n)} sub={`M ${mmin}+ · ${PERIODOS.find((p) => p.dias === dias)?.txt}`} />
+          <Cifra k="El mayor" v={`M ${fmt(stats.max.mag)}`} sub={stats.max.lugar.split(",")[0] || "–"} />
+          <Cifra k="Superficiales" v={`${Math.round((100 * stats.sup) / stats.n)} %`} sub="menos de 70 km" />
+        </div>
+      )}
+      <ul className="divide-y divide-borde/70">
+        {lista.map((q) => (
+          <li key={q.id}>
+            <button type="button" onClick={() => { setElegido(q.id); if (movil) setHoja("baja"); }} aria-pressed={q.id === elegido}
+              className={`flex w-full items-center gap-3 py-2.5 text-left ${q.id === elegido ? "bg-hueso/[0.05]" : "hover:bg-hueso/[0.03]"}`}>
+              <Magnitud m={q.mag} prof={q.prof} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14.5px]">{q.lugar || "Sin nombre de lugar"}</span>
+                <span className="block text-[12.5px] text-hueso/50">{hace(s.ahora - q.t)} · {fmt(q.prof, 0)} km de profundidad</span>
+              </span>
+            </button>
+          </li>
+        ))}
+        {!lista.length && !cargando && !error && <li className="py-6 text-center text-[13.5px] text-hueso/50">No hay sismos con estos filtros.</li>}
+      </ul>
+      <div>
+        <p className="label">Profundidad del foco</p>
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-[12.5px] text-hueso/70">
+          {RANGOS_PROFUNDIDAD.map((r) => (
+            <li key={r.txt} className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-full" style={{ background: colorProfundidad(r.km) }} />{r.txt}</li>
+          ))}
+        </ul>
+        <p className="mt-2 text-[12.5px] text-hueso/45">El tamaño del círculo crece con la magnitud.</p>
+      </div>
+      {cat && (
+        <p className="text-[12px] leading-snug text-hueso/45">
+          Fuente: {cat.fuente}. Localizaciones y magnitudes preliminares: pueden cambiar cuando el SGC las revisa. Se actualiza cada minuto
+          (última consulta {hace(s.ahora - cat.actualizado)}). La información oficial es la que publica el Servicio Geológico Colombiano.
+        </p>
+      )}
+    </div>
+  );
+
+  const mapa = (margen: number) => (
+    <MapaMonitor className="h-full w-full" sinEstaciones sismos={lista} sismoElegido={elegido} onSismo={(id) => { setElegido(id); if (movil) setHoja("media"); }}
+      usuario={s.ubicacion} margenInferior={margen} seguir={sel} seguirId={elegido} titulo="Mapa de los sismos recientes en Colombia" />
+  );
+
+  if (movil) {
+    return (
+      <section className="relative h-[calc(100dvh-56px-56px-env(safe-area-inset-bottom)-var(--franja,0px))] overflow-hidden">
+        <div className="absolute inset-0">{mapa(150)}{ficha}</div>
+        <Hoja posicion={hoja} onPosicion={setHoja} baja={150} resumen={resumen}>{detalle}</Hoja>
+      </section>
+    );
+  }
+  return (
+    <section className="flex h-[calc(100dvh-56px-var(--franja,0px))]">
+      <aside className="delgado w-[420px] shrink-0 overflow-y-auto border-r border-borde">
+        <div className="space-y-3 border-b border-borde p-4">
+          <p className="eyebrow">Catálogo</p>
+          <h1 className="text-[22px] leading-tight">Sismos recientes en Colombia</h1>
+          {filtros}
+        </div>
+        {detalle}
+      </aside>
+      <div className="relative flex-1">{mapa(0)}{ficha}</div>
+    </section>
+  );
+}
+
+function Magnitud({ m, prof, grande = false }: { m: number; prof: number; grande?: boolean }) {
+  return (
+    <span className={`flex shrink-0 items-center justify-center rounded-md font-mono font-semibold text-[#0B0D10] ${grande ? "h-12 w-14 text-[19px]" : "h-9 w-11 text-[15px]"}`}
+      style={{ background: colorProfundidad(prof) }} title={`Magnitud ${fmt(m)} · ${fmt(prof, 0)} km`}>{fmt(m)}</span>
+  );
+}
+
+function Cifra({ k, v, sub }: { k: string; v: string; sub?: string }) {
+  return (
+    <div className="rounded-md border border-borde p-2.5">
+      <p className="text-[11.5px] text-hueso/50">{k}</p>
+      <p className="dato mt-0.5 text-[19px] leading-tight">{v}</p>
+      {sub && <p className="truncate text-[11.5px] text-hueso/45">{sub}</p>}
+    </div>
+  );
+}

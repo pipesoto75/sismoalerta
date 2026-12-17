@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useSismo } from "../hooks/SismoAlerta";
 import { intensidadEnElTiempo, PRESETS, simularEscenario, type Escenario } from "../lib/escenario";
 import { colorIntensidad, grado, mmiDesdePga, pgaYoungs } from "../lib/intensidad";
@@ -26,8 +27,15 @@ const tipoFoco = (km: number) => (km < 40 ? "cortical (superficial)" : km < 70 ?
 /** Simulador de sismos: elija un sismo histórico o arme uno propio (epicentro, profundidad, magnitud) y vea el efecto. */
 export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--franja,0px))]" }: PropsSimulador) {
   const s = useSismo();
-  const [modo, setModo] = useState<"historico" | "propio">("historico");
-  const [esc, setEsc] = useState<Escenario>({ ...PRESETS[0] });
+  // /simulador?lat=..&lon=..&prof=..&mag=..&nombre=.. abre ese sismo (lo usa la pestaña «Sismos»)
+  const [params] = useSearchParams();
+  const desdeUrl = (() => {
+    const lat = Number(params.get("lat")), lon = Number(params.get("lon")), prof = Number(params.get("prof")), mag = Number(params.get("mag"));
+    if (![lat, lon, prof, mag].every(Number.isFinite) || lat < LIMITES.lat[0] || lat > LIMITES.lat[1] || lon < LIMITES.lon[0] || lon > LIMITES.lon[1]) return null;
+    return { lat, lon, prof: Math.round(Math.min(300, Math.max(1, prof))), mag: Math.min(9, Math.max(3, mag)), nombre: (params.get("nombre") ?? "Sismo del catálogo").slice(0, 60) };
+  })();
+  const [modo, setModo] = useState<"historico" | "propio">(desdeUrl ? "propio" : "historico");
+  const [esc, setEsc] = useState<Escenario>(desdeUrl ?? { ...PRESETS[0] });
   const [obs, setObs] = useState<Observador>({ tipo: "yo" });
   const [toque, setToque] = useState<Toque>("epicentro");
   const [t, setT] = useState<number | null>(null);         // null: vista de intensidades máximas

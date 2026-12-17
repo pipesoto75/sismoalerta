@@ -2,6 +2,13 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Catálogo de sismos del SGC (16 de diciembre, noche)
+
+- Pestaña nueva **Sismos**: los sismos recientes de Colombia (24 h, 7 o 30 días; M2+ a M5+) en un mapa (círculo por magnitud, color por profundidad) y en una lista. Al tocar uno: lugar, hora, profundidad, magnitud, distancia a usted y «Simular este sismo y su alerta», que abre el simulador con ese epicentro.
+- Backend: Lambda `sismos` en `GET /sismos` (pública). Consulta el servicio FDSN de eventos del SGC; si no responde, usa el catálogo del USGS y lo dice. Guarda la respuesta 60 s. Límite de 50 consultas/s para el público y 5/s para las rutas del panel.
+- Celular: la barra de abajo queda Monitor · Sismos · Simular · 10 ago · Más (Qué hacer, Cómo funciona, Ajustes, Privacidad).
+- `probar_vivo.py`: si un servidor no responde a la consulta de la lista (EarthScope), escucha directamente las estaciones del recuadro y anota cuáles transmiten.
+
 ## Celular, alertas recordadas y simulador con alerta (16 de diciembre, noche)
 
 - Cada evento nuevo (simulación, simulacro del panel o repetición del 10 de agosto) empieza limpio: se borran las alertas simuladas anteriores, las intensidades, la sirena y la gráfica de PGA. Ya no queda el «llegó» del sismo anterior en el mapa. Las alertas reales nunca se borran.
