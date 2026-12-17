@@ -43,15 +43,19 @@ export default function Sismos() {
   const [elegido, setElegido] = useState<string | null>(null);
   const [hoja, setHoja] = useState<PosHoja>("media");
   const [soloColombia, setSoloColombia] = useState(true);
+  /** «auto»: SGC si responde, si no EMSC y luego USGS. «usgs»: solo el catálogo del USGS (se filtra a Colombia). */
+  const [fuente, setFuente] = useState<"auto" | "usgs">("auto");
 
   useEffect(() => {
     let vivo = true;
-    const clave = `sismoalerta.catalogo.${dias}.${mmin}`;
-    try { const c = JSON.parse(localStorage.getItem(clave) ?? "null"); if (c?.sismos) setCat(c); } catch { /* nada guardado */ }
+    const clave = `sismoalerta.catalogo.${fuente}.${dias}.${mmin}`;
+    let guardado: Catalogo | null = null;
+    try { const c = JSON.parse(localStorage.getItem(clave) ?? "null"); if (c?.sismos) guardado = c; } catch { /* nada guardado */ }
+    setCat(guardado);                       // al cambiar de fuente no se queda mostrando la lista de la otra
     const traer = async () => {
       setCargando(true);
       // 1) directo del SGC desde este navegador (desde la nube el SGC responde 403)
-      try {
+      if (fuente === "auto") try {
         const ctl = new AbortController();
         const plazo = setTimeout(() => ctl.abort(), 9000);
         const sismos = await catalogoSgc(dias, mmin, ctl.signal).finally(() => clearTimeout(plazo));
@@ -64,7 +68,7 @@ export default function Sismos() {
       // 2) la API de SismoAlerta (prueba el SGC y, si no, el USGS)
       try {
         if (!URL_API) throw new Error("sin API");
-        const r = await fetch(`${URL_API.replace(/\/$/, "")}/sismos?dias=${dias}&mmin=${mmin}`);
+        const r = await fetch(`${URL_API.replace(/\/$/, "")}/sismos?dias=${dias}&mmin=${mmin}&fuente=${fuente}`);
         if (!r.ok) throw new Error(String(r.status));
         const d = (await r.json()) as Catalogo;
         if (!vivo) return;
@@ -79,7 +83,7 @@ export default function Sismos() {
     traer();
     const id = setInterval(traer, 60_000);
     return () => { vivo = false; clearInterval(id); };
-  }, [dias, mmin]);
+  }, [dias, mmin, fuente]);
 
   const lista = useMemo(() => (cat?.sismos ?? []).filter((q) => !soloColombia || enColombia(q)), [cat, soloColombia]);
   const sel = lista.find((x) => x.id === elegido) ?? null;
@@ -103,6 +107,13 @@ export default function Sismos() {
         {MAGS.map((m) => (
           <button key={m} type="button" onClick={() => setMmin(m)} aria-pressed={mmin === m}
             className={`min-h-[36px] px-2.5 font-mono text-[13px] ${mmin === m ? "bg-hueso text-noche" : "text-hueso/65"}`}>M{m}+</button>
+        ))}
+      </div>
+      <div className="flex overflow-hidden rounded-md border border-borde" role="group" aria-label="Fuente del catálogo">
+        {([["auto", "Automática"], ["usgs", "USGS"]] as const).map(([k, txt]) => (
+          <button key={k} type="button" aria-pressed={fuente === k}
+            onClick={() => { setFuente(k); setElegido(null); if (k === "usgs") setSoloColombia(true); }}
+            className={`min-h-[36px] px-3 text-[13.5px] ${fuente === k ? "bg-hueso text-noche" : "text-hueso/65"}`}>{txt}</button>
         ))}
       </div>
       <label className="flex items-center gap-2 text-[13px] text-hueso/70">

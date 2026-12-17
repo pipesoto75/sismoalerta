@@ -11,7 +11,8 @@ Fuentes, en orden:
   4. El catálogo del USGS para la misma región. La respuesta dice siempre qué fuente se usó («fuente»).
 La respuesta se guarda 60 s en la memoria de la Lambda para no cargar los servidores del SGC.
 
-Parámetros: dias (1–31, por defecto 7) y mmin (0–9, por defecto 2.0).
+Parámetros: dias (1–31, por defecto 7), mmin (0–9, por defecto 2.0) y fuente («auto», el orden de arriba; «usgs» o
+«emsc» para pedir solo ese catálogo).
 """
 import json, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
@@ -171,16 +172,19 @@ def handler(event, context):
     q = event.get("queryStringParameters") or {}
     dias = int(_num(q.get("dias"), 1, 31, 7))
     mmin = round(_num(q.get("mmin"), 0, 9, 2.0), 1)
-    clave = (dias, mmin)
+    fuente = q.get("fuente") if q.get("fuente") in ("auto", "usgs", "emsc") else "auto"
+    clave = (dias, mmin, fuente)
     ahora = time.time()
     if clave in CACHE and ahora - CACHE[clave][0] < 60:
         cuerpo = CACHE[clave][1]
     else:
         inicio = (datetime.now(timezone.utc) - timedelta(days=dias)).strftime("%Y-%m-%dT%H:%M:%S")
         cuerpo, errores = None, []
-        for nombre, fn in (("Servicio Geológico Colombiano", desde_feed_sgc), ("Servicio Geológico Colombiano (FDSN)", desde_sgc),
-                           ("EMSC (respaldo: el SGC no permite consultas desde la app)", desde_emsc),
-                           ("USGS (respaldo: el SGC no respondió)", desde_usgs)):
+        fuentes = {"usgs": (("USGS", desde_usgs),), "emsc": (("EMSC", desde_emsc),)}.get(fuente) or (
+            ("Servicio Geológico Colombiano", desde_feed_sgc), ("Servicio Geológico Colombiano (FDSN)", desde_sgc),
+            ("EMSC (respaldo: el SGC no permite consultas desde la app)", desde_emsc),
+            ("USGS (respaldo: el SGC no respondió)", desde_usgs))
+        for nombre, fn in fuentes:
             try:
                 sismos = fn(inicio, mmin)
                 cuerpo = {"fuente": nombre, "actualizado": round(ahora), "dias": dias, "mmin": mmin,

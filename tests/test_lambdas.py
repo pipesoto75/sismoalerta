@@ -118,6 +118,16 @@ def test_catalogo_lee_el_formato_del_sgc_y_cae_al_usgs(monkeypatch):
     d = _j.loads(sis.handler({}, None)["body"])
     assert d["fuente"].startswith("USGS") and d["sismos"][0]["mag"] == 7.4
 
+    # con fuente=usgs no se consulta nada más
+    sis.CACHE.clear()
+    pedidas = []
+    def solo_usgs(url, p, segundos=6):
+        pedidas.append(url)
+        return bajar(url, p, segundos)
+    monkeypatch.setattr(sis, "_bajar", solo_usgs)
+    d = _j.loads(sis.handler({"queryStringParameters": {"fuente": "usgs"}}, None)["body"])
+    assert d["fuente"] == "USGS" and "aviso" not in d and all("usgs" in u for u in pedidas)
+
 
 
 def test_catalogo_cae_al_emsc_si_el_sgc_bloquea(monkeypatch):
