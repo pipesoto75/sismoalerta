@@ -55,7 +55,22 @@ export default function Sismos() {
     let guardado: Catalogo | null = null;
     try { const c = JSON.parse(localStorage.getItem(clave) ?? "null"); if (c?.sismos) guardado = c; } catch { /* nada guardado */ }
     setCat(guardado);                       // al cambiar de fuente no se queda mostrando la lista de la otra
+    // al volver a la app el celular tarda unos segundos en recuperar la conexión: antes de mostrar un error se
+    // reintenta pronto (3 s y 10 s), y al volver a la pestaña o recuperar internet se consulta de inmediato
+    let fallos = 0, enCurso = false;
+    let reintento: ReturnType<typeof setTimeout> | undefined;
+    const fallo = (msg: string) => {
+      if (!vivo) return;
+      fallos++;
+      if (fallos <= 2) { clearTimeout(reintento); reintento = setTimeout(() => void traer(), fallos === 1 ? 3000 : 10000); }
+      else setError(msg);
+    };
     const traer = async () => {
+      if (enCurso || !vivo) return;
+      enCurso = true;
+      try { await traerUnaVez(); } finally { enCurso = false; }
+    };
+    const traerUnaVez = async () => {
       setCargando(true);
       // 1) directo del SGC desde este navegador (desde la nube el SGC responde 403)
       if (fuente === "auto") try {
@@ -69,6 +84,7 @@ export default function Sismos() {
         return;
       } catch { /* sigue con la API propia */ }
       const guardar = (d: Catalogo) => {
+        fallos = 0;
         setCat(d); setError(null);
         try { localStorage.setItem(clave, JSON.stringify(d)); } catch { /* lleno o privado */ }
       };
@@ -81,7 +97,7 @@ export default function Sismos() {
       // USGS: directo desde el navegador (no depende de la API propia)
       if (fuente === "usgs") {
         try { await usgs("USGS"); }
-        catch { if (vivo) setError("El USGS no respondió. Se muestra lo último guardado, si hay."); }
+        catch { fallo("El USGS no respondió. Se muestra lo último guardado, si hay."); }
         finally { if (vivo) setCargando(false); }
         return;
       }
@@ -95,14 +111,22 @@ export default function Sismos() {
         guardar(d);
       } catch {
         try { await usgs("USGS (respaldo: el SGC no respondió)"); }
-        catch { if (vivo) setError("No se pudo consultar el catálogo. Se muestra lo último guardado, si hay."); }
+        catch { fallo("No se pudo consultar el catálogo. Se muestra lo último guardado, si hay."); }
       } finally {
         if (vivo) setCargando(false);
       }
     };
-    traer();
-    const id = setInterval(traer, 60_000);
-    return () => { vivo = false; clearInterval(id); };
+    void traer();
+    const id = setInterval(() => void traer(), 60_000);
+    const alVolver = () => { if (document.visibilityState === "visible") { fallos = 0; void traer(); } };
+    const enLinea = () => { fallos = 0; void traer(); };
+    document.addEventListener("visibilitychange", alVolver);
+    window.addEventListener("online", enLinea);
+    return () => {
+      vivo = false; clearInterval(id); clearTimeout(reintento);
+      document.removeEventListener("visibilitychange", alVolver);
+      window.removeEventListener("online", enLinea);
+    };
   }, [dias, mmin, fuente]);
 
   const lista = useMemo(() => (cat?.sismos ?? []).filter((q) => !soloColombia || enColombia(q)), [cat, soloColombia]);
