@@ -7,6 +7,7 @@ import { Icon } from "../components/Icon";
 import { fmt } from "../components/ui";
 import { distanciaGrados, KM_POR_GRADO } from "../lib/tiempos";
 import { catalogoSgc, type SismoCatalogo } from "../lib/catalogoSgc";
+import { catalogoUsgs } from "../lib/catalogoUsgs";
 import { geoContains } from "d3-geo";
 import type { Feature } from "geojson";
 import paises from "../data/paises.json";
@@ -67,17 +68,34 @@ export default function Sismos() {
         try { localStorage.setItem(clave, JSON.stringify(d)); } catch { /* lleno o privado */ }
         return;
       } catch { /* sigue con la API propia */ }
-      // 2) la API de SismoAlerta (prueba el SGC y, si no, el USGS)
+      const guardar = (d: Catalogo) => {
+        setCat(d); setError(null);
+        try { localStorage.setItem(clave, JSON.stringify(d)); } catch { /* lleno o privado */ }
+      };
+      const usgs = async (nombre: string) => {
+        const ctl = new AbortController();
+        const plazo = setTimeout(() => ctl.abort(), 12000);
+        const sismos = await catalogoUsgs(dias, mmin, ctl.signal).finally(() => clearTimeout(plazo));
+        if (vivo) guardar({ fuente: nombre, actualizado: Date.now() / 1000, dias, mmin, sismos });
+      };
+      // USGS: directo desde el navegador (no depende de la API propia)
+      if (fuente === "usgs") {
+        try { await usgs("USGS"); }
+        catch { if (vivo) setError("El USGS no respondió. Se muestra lo último guardado, si hay."); }
+        finally { if (vivo) setCargando(false); }
+        return;
+      }
+      // 2) la API de SismoAlerta (SGC); si falla, el USGS directo como respaldo
       try {
         if (!URL_API) throw new Error("sin API");
         const r = await fetch(`${URL_API.replace(/\/$/, "")}/sismos?dias=${dias}&mmin=${mmin}&fuente=${fuente}`);
         if (!r.ok) throw new Error(String(r.status));
         const d = (await r.json()) as Catalogo;
         if (!vivo) return;
-        setCat(d); setError(null);
-        try { localStorage.setItem(clave, JSON.stringify(d)); } catch { /* lleno o privado */ }
+        guardar(d);
       } catch {
-        if (vivo) setError("No se pudo consultar el catálogo. Se muestra lo último guardado, si hay.");
+        try { await usgs("USGS (respaldo: el SGC no respondió)"); }
+        catch { if (vivo) setError("No se pudo consultar el catálogo. Se muestra lo último guardado, si hay."); }
       } finally {
         if (vivo) setCargando(false);
       }

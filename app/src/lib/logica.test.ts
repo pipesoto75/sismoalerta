@@ -246,3 +246,14 @@ describe("catálogo del SGC leído desde el navegador", () => {
     expect(leerFeature(null)).toBeNull();
   });
 });
+
+describe("catálogo del USGS leído desde el navegador", () => {
+  it("lee el GeoJSON estándar [lon, lat, prof] y descarta lo incompleto", async () => {
+    const { leerUsgs } = await import("./catalogoUsgs");
+    const q = leerUsgs({ id: "us1", properties: { time: 1786365268500, mag: 4.64, magType: "mb", place: "12 km SW of Los Santos, Colombia" },
+      geometry: { coordinates: [-73.15, 6.81, 147] } });
+    expect(q).toMatchObject({ id: "us1", t: 1786365268.5, lat: 6.81, lon: -73.15, prof: 147, mag: 4.6, tipoMag: "mb" });
+    expect(leerUsgs({ properties: { mag: 4 }, geometry: { coordinates: [-73, 6] } })).toBeNull();
+    expect(leerUsgs(null)).toBeNull();
+  });
+});
