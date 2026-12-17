@@ -99,7 +99,7 @@ def desde_feed_sgc(inicio, mmin):
     vistos = {}
 
     # Elegir el archivo de la EC2 según los días pedidos
-    if time.time() - t0 > 5 * 86400:
+    if time.time() - t0 > 5.5 * 86400:
         url_ec2 = EC2_30D
     else:
         url_ec2 = EC2_5D
@@ -120,7 +120,7 @@ def desde_feed_sgc(inicio, mmin):
         errores.append(f"EC2: {type(e).__name__}")
 
     # 2) Respaldo directo a archive.sgc.gov.co
-    archivos = ["five_days_all.json"] + (["thirty_days_important.json"] if time.time() - t0 > 5 * 86400 else [])
+    archivos = ["five_days_all.json"] + (["thirty_days_important.json"] if time.time() - t0 > 5.5 * 86400 else [])
     for a in archivos:
         try:
             datos = json.loads(_bajar(FEED + a, {}, segundos=8))
