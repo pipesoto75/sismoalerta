@@ -194,6 +194,9 @@ class Asociador:
         self.explicadas: set = set()
         self.descartados: set = set()     # conjuntos de detecciones ya evaluados y rechazados
         self.contador = 0
+        # en modo «vivo» (pocas estaciones públicas) la alerta de UNA estación queda apagada: con una red tan rala un
+        # sismo local moderado junto a la estación podría disparar una alerta preliminar falsa
+        self.preliminar_activa = True
 
     @property
     def sismo(self):
@@ -245,7 +248,7 @@ class Asociador:
                 self.sismos = [s for s in self.sismos if s is not pre[0]]
             salida.append(nuevo)
         else:
-            pre = self._intentar_preliminar(ahora)
+            pre = self._intentar_preliminar(ahora) if self.preliminar_activa else None
             if pre is not None:
                 salida.append(pre)
         for s in self.sismos:

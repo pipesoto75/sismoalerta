@@ -21,6 +21,12 @@ const FUENTE = "IBM Plex Sans, system-ui", MONO = "IBM Plex Mono, monospace";
 const ETIQUETA: Record<string, { dx: number; dy: number; fin?: boolean }> = {
   Pereira: { dx: -9, dy: 4, fin: true }, Manizales: { dx: 9, dy: -3 }, Armenia: { dx: 9, dy: 12 },
 };
+const REDES: Record<string, string> = {
+  CM: "Red Sismológica Nacional (SGC)", EC: "Red de Ecuador (IG-EPN)", IU: "Red sismográfica mundial (GSN)", II: "Red sismográfica mundial (GSN)",
+  CU: "Red del Caribe (USGS)", PR: "Red de Puerto Rico", OV: "OVSICORI (Costa Rica)", TC: "Red de Costa Rica (UCR)",
+  OP: "Red de Panamá (OSOP)", PA: "Red de Panamá", GT: "Red mundial (GTSN)", VE: "FUNVISIS (Venezuela)", PE: "Red del Perú (IGP)",
+  TR: "Red del Caribe oriental (SRC)", NA: "Red del Caribe holandés (KNMI)", WI: "Antillas francesas (IPGP)",
+};
 const ESTACIONES = estacionesDatos as { id: string; red: string; lat: number; lon: number }[];
 
 export interface PropsMapa {
@@ -61,6 +67,8 @@ export interface PropsMapa {
   onSismo?: (id: string) => void;
   /** Ocultar las estaciones (p. ej. en el catálogo de sismos). */
   sinEstaciones?: boolean;
+  /** Si existe, las estaciones que no están aquí se dibujan huecas: no transmiten en vivo. */
+  enLinea?: Set<string>;
 }
 
 /** Color por profundidad del foco, como en los catálogos: superficial cálido, profundo frío. */
@@ -73,7 +81,7 @@ export const RANGOS_PROFUNDIDAD = [
 export function MapaMonitor({
   encuadre = "colombia", intensidades = {}, pgas = {}, frentes, epicentro, epicentroReal, usuario, etiquetaUsuario = "Usted", puntos = [],
   ciudadDestacada, etiquetasCiudad = {}, ciudadesSacudidas = [], onElegir, className = "", titulo = "Mapa sísmico de Colombia",
-  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma, margenInferior = 0, sismos = [], sismoElegido = null, onSismo, sinEstaciones = false,
+  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma, margenInferior = 0, sismos = [], sismoElegido = null, onSismo, sinEstaciones = false, enLinea,
 }: PropsMapa) {
   const caja = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -211,7 +219,11 @@ export function MapaMonitor({
             return (
               <g key={e.id} transform={`translate(${x} ${y}) scale(${1 / k})`} className={onElegir ? "" : "cursor-pointer"}
                 onClick={(ev) => { if (!onElegir) { ev.stopPropagation(); setFicha(e.id); } }}>
-                <path d={tri(s)} fill={activa ? colorIntensidad(m) : C.calma} stroke={ficha === e.id ? "#fff" : C.halo} strokeWidth={ficha === e.id ? 2 : 1.1} strokeLinejoin="round" />
+                {enLinea && !enLinea.has(e.id) ? (
+                  <path d={tri(s)} fill="none" stroke={C.calma} strokeOpacity={0.45} strokeWidth={1.1} strokeLinejoin="round" />
+                ) : (
+                  <path d={tri(s)} fill={activa ? colorIntensidad(m) : enLinea ? "#B9BEC6" : C.calma} stroke={ficha === e.id ? "#fff" : C.halo} strokeWidth={ficha === e.id ? 2 : 1.1} strokeLinejoin="round" />
+                )}
               </g>
             );
           })}
@@ -321,7 +333,7 @@ export function MapaMonitor({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="font-mono text-[14px] font-medium">{fichaEst.id}</p>
-                <p className="text-hueso/55">Red {fichaEst.red === "CM" ? "Sismológica Nacional (SGC)" : fichaEst.red}</p>
+                <p className="text-hueso/55">{REDES[fichaEst.red] ?? `Red ${fichaEst.red}`}</p>
               </div>
               <button type="button" onClick={() => setFicha(null)} className="text-hueso/50 hover:text-hueso" aria-label="Cerrar ficha">✕</button>
             </div>
@@ -406,6 +418,7 @@ export function Convenciones({ onCerrar, compactas = false, conFrentes = true, c
       <ul className="space-y-1.5">
         {fila(<path d="M0 -6 L5.5 3.7 L-5.5 3.7Z" fill={C.calma} stroke="#0B0D10" />, "Estación sismológica")}
         {fila(<path d="M0 -6 L5.5 3.7 L-5.5 3.7Z" fill={ESCALA[4].color} stroke="#0B0D10" />, "Estación registrando movimiento")}
+        {fila(<path d="M0 -6 L5.5 3.7 L-5.5 3.7Z" fill="none" stroke={C.calma} strokeOpacity={0.6} />, "Estación sin señal pública en vivo")}
         {fila(<><circle r="5" fill="#0B0D10" stroke="#ECECE8" strokeWidth="1.6" /><circle r="2" fill="#ECECE8" /></>, "Ciudad")}
         {fila(<g transform="scale(.85)"><Equis /></g>, "Epicentro estimado")}
         {!compactas && fila(<g transform="scale(.85)"><Equis relleno={false} /></g>, "Epicentro de referencia (USGS)")}

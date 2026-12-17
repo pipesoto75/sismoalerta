@@ -47,7 +47,7 @@ export default function Monitor() {
 
   const mapa = (margen: number) => (
     <MapaMonitor className="h-full w-full" intensidades={vivo.mmi} pgas={vivo.pga} frentes={vivo.frentes}
-      epicentro={vivo.epicentro} epicentroReal={vivo.epicentroReal} usuario={s.ubicacion} margenInferior={margen}
+      epicentro={vivo.epicentro} epicentroReal={vivo.epicentroReal} usuario={s.ubicacion} margenInferior={margen} enLinea={vivo.enLinea}
       ciudadDestacada={s.prefs.ciudad} etiquetasCiudad={etiquetas} ciudadesSacudidas={sacudidas} convenciones="compactas" rotularPga
       seguir={vivo.epicentroReal ?? vivo.epicentro ?? null} seguirId={s.escenario?.id ?? (s.alerta && s.alerta.fase !== "cancelada" ? s.alerta.id : null)}
       onSismograma={setSis} titulo="Monitor en vivo de las estaciones sismológicas de Colombia" />
@@ -142,7 +142,7 @@ function Estado({ enCurso, t }: { enCurso: boolean; t: number }) {
     <div className={`seccion ${enCurso ? "bg-magma/[0.08]" : ""}`}>
       <p className="titulo-seccion"><span>Estado de la red</span>{origen && <span className="normal-case tracking-normal text-magma">{origen}</span>}</p>
       <p className="mt-2 text-[22px] font-semibold leading-tight">
-        {enCurso ? (a?.fase === "preliminar" ? "Alerta preliminar" : "Sismo en curso") : s.conexion === "conectado" ? "Sin actividad sísmica relevante" : "Reconectando con el detector"}
+        {enCurso ? (a?.fase === "preliminar" ? "Alerta preliminar" : "Sismo en curso") : s.conexion === "conectado" ? (s.modo === "vivo" ? "En vivo · sin sismos relevantes" : "Sin actividad sísmica relevante") : "Reconectando con el detector"}
       </p>
       {enCurso && a ? (
         <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-md border border-borde bg-borde text-center">
@@ -156,6 +156,13 @@ function Estado({ enCurso, t }: { enCurso: boolean; t: number }) {
           <dt className="text-hueso/55">Retraso de los datos</dt><dd className="dato text-right">{s.latenciaDatos === null ? "–" : `${fmt(s.latenciaDatos)} s`}</dd>
           <dt className="text-hueso/55">Conexión</dt><dd className="text-right">{s.conexion === "conectado" ? "En línea" : "Reintentando"}</dd>
         </dl>
+      )}
+      {!enCurso && s.conexion === "conectado" && (
+        <p className="mt-3 text-[12.5px] leading-snug text-hueso/55">
+          {s.modo === "vivo"
+            ? "Señal en tiempo real de las estaciones públicas: parte de la red del SGC (vía EarthScope), Ecuador, Venezuela y Aruba. Las estaciones huecas no transmiten en abierto."
+            : "Modo demostración: el detector está listo para réplicas. Las 137 estaciones del mapa son las que registraron el 10 de agosto."}
+        </p>
       )}
     </div>
   );

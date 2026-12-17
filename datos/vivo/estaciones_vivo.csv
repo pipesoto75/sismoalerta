@@ -1,0 +1,44 @@
+fuente,servidor,red,estacion,canal,lat,lon,sitio,sensibilidad
+EarthScope,rtserve.earthscope.org:18000,CM,HEL,HHZ,6.1909,-75.529,"Santa Helena, Medellin, Colombia",994013000.0
+EarthScope,rtserve.earthscope.org:18000,CM,LCBC,HHZ,8.857167,-76.367667,"Los Cordobas, Cordoba, Colombia",625853000.0
+EarthScope,rtserve.earthscope.org:18000,CM,PRV,HHZ,13.376167,-81.3635,"Providencia, Archipielago de San Andres, Colombia",835815000.0
+EarthScope,rtserve.earthscope.org:18000,CM,RUS,HHZ,5.8925,-73.083167,"La Rusia, Boyaca, Colombia",488968000.0
+EarthScope,rtserve.earthscope.org:18000,CM,SMAR,HHZ,11.163833,-74.2245,"Santa Marta, Magdalena, Colombia",624494000.0
+EarthScope,rtserve.earthscope.org:18000,CM,URI,HHZ,11.702,-71.993,"Uribia, Guajira, Colombia",497561000.0
+EarthScope,rtserve.earthscope.org:18000,CU,BBGH,HHZ,13.1434,-59.5588,"Gun Hill, Barbados",2447800000.0
+EarthScope,rtserve.earthscope.org:18000,CU,GRGR,BHZ,12.13237,-61.65407,"Grenville, Grenada",2447800000.0
+EarthScope,rtserve.earthscope.org:18000,EC,ANTS,HHZ,-0.4973,-78.170403,OVANTI_S,503735000.0
+EarthScope,rtserve.earthscope.org:18000,EC,ARNL,HHZ,-3.5478,-80.067001,"RENSIG, RENAC",314195000.0
+EarthScope,rtserve.earthscope.org:18000,EC,CHSH,HHZ,-1.49385,-78.869331,OVCHIM_S,314195000.0
+EarthScope,rtserve.earthscope.org:18000,EC,COHC,HHZ,-2.4661,-79.257401,"RENSIG, RENAC",2014940000.0
+EarthScope,rtserve.earthscope.org:18000,EC,PULU,HHZ,0.0218,-78.502197,OVPULU_S,314195000.0
+EarthScope,rtserve.earthscope.org:18000,EC,PUYO,HHZ,-1.493,-78.024902,RENSIG,314195000.0
+EarthScope,rtserve.earthscope.org:18000,EC,SLOR,HHZ,-0.729811,-78.496742,TEMP - COTO,471275000.0
+EarthScope,rtserve.earthscope.org:18000,EC,TULM,HHZ,0.7161,-77.786903,RENSIG,314195000.0
+EarthScope,rtserve.earthscope.org:18000,EC,VCES,HHZ,-0.79991,-78.39444,RENSIG,314195000.0
+EarthScope,rtserve.earthscope.org:18000,G,FDFM,HNZ,14.73493,-61.159728,"Morne la Rosette, Martinique, France",
+EarthScope,rtserve.earthscope.org:18000,G,HDC,BHZ,10.00201,-84.11142,"Heredia, Costa Rica",2516640000.0
+EarthScope,rtserve.earthscope.org:18000,GE,BOAB,HHZ,12.4493,-85.665901,"INETER/GEOFON Station Boaco, Nicaragua",1500000000.0
+EarthScope,rtserve.earthscope.org:18000,II,JTS,BHZ,10.2908,-84.9525,"Las Juntas de Abangares, Costa Rica",1974690000.0
+EarthScope,rtserve.earthscope.org:18000,IU,OTAV,BHZ,0.2376,-78.45076,"Otavalo, Ecuador",4085300000.0
+EarthScope,rtserve.earthscope.org:18000,IU,SDV,HHZ,8.8839,-70.634,"Santo Domingo, Venezuela",1828720000.0
+EarthScope,rtserve.earthscope.org:18000,NU,SIUN,HHZ,13.71616,-84.773499,"Universidad URACAN, Siuna, Nicaragua",477413000.0
+EarthScope,rtserve.earthscope.org:18000,OV,LAFE,HHZ,9.8072,-84.910301,"Finca La Fe,Paquera, Puntarenas",1378310000.0
+EarthScope,rtserve.earthscope.org:18000,OV,VPCC,HHZ,10.268144,-84.204591,"Nueva Cinchona, Volcan Poas",299470000.0
+EarthScope,rtserve.earthscope.org:18000,OV,VRBA,HHZ,10.8664,-85.326,"Volcan Rincon de la Vieja, Sensoria,Buenos Aires,",1955240000.0
+EarthScope,rtserve.earthscope.org:18000,PR,ACPR,HHZ,12.505711,-70.00108,International School of Aruba UNESCO,435233662.730386
+EarthScope,rtserve.earthscope.org:18000,TC,DRK0,HHZ,9.2624,-83.2454,Durika,684631000.0
+EarthScope,rtserve.earthscope.org:18000,TC,ELI1,EHZ,10.645,-85.5528,Earth Liberia,300000000.0
+EarthScope,rtserve.earthscope.org:18000,TC,QUEP,EHZ,9.431,-84.164001,Quepos,300000000.0
+EarthScope,rtserve.earthscope.org:18000,TC,TCS1,HHZ,10.0421,-84.299797,"Tacares, Grecia, Alajuela",684631000.0
+EarthScope,rtserve.earthscope.org:18000,TC,TEXA,HHZ,10.383,-84.618,Soltis Center,624830000.0
+EarthScope,rtserve.earthscope.org:18000,TC,UPAL,EHZ,10.8972,-85.012283,Upala,300000000.0
+EarthScope,rtserve.earthscope.org:18000,WI,BIM,HHZ,14.518,-61.066,Morne Bigot - Martinique,480400000.0
+EarthScope,rtserve.earthscope.org:18000,WI,ILAM,HNZ,14.7745,-60.8753,Station Meteo Caravelle - Martinique,
+EarthScope,rtserve.earthscope.org:18000,WI,MAGL,HHZ,15.94935,-61.28223,"Barre de l'ile, Marie-Galante, Guadeloupe",467279000.0
+EarthScope,rtserve.earthscope.org:18000,WI,SAM,HHZ,14.84108,-61.1638,Savane Anatole - Martinique,478601000.0
+EarthScope,rtserve.earthscope.org:18000,WI,TDBA,HHZ,15.855,-61.6354,"Terre de Bas, Les Saintes, Guadeloupe",481000000.0
+GEOFON,geofon.gfz-potsdam.de:18000,GE,BOAB,HHZ,12.4493,-85.6659,"GEOFON/INETER Station Boaco, Nicaragua",593459680.4162023
+GEOFON,geofon.gfz-potsdam.de:18000,NU,ACON,HHZ,11.968,-85.174,"Station Acoyapa, Nicaragua",1500000000.0
+GEOFON,geofon.gfz-potsdam.de:18000,NU,BLUN,HHZ,12.0052,-83.7763,"Station Bluefields, Nicaragua",1500000000.0
+GEOFON,geofon.gfz-potsdam.de:18000,NU,ESPN,EHZ,12.195,-84.3003,"Station La Esperanza, Nicaragua",

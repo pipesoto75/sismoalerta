@@ -23,6 +23,7 @@ export function useMapaVivo() {
         frentes: t > 0 ? { centro: escenario, p: radioFrente("P", escenario.prof, t), s: radioFrente("S", escenario.prof, t) } : null,
         epicentro: alerta && alerta.fase === "confirmada" ? { lat: alerta.lat, lon: alerta.lon } : null,
         epicentroReal: t > 0 ? escenario : null,
+        enLinea: undefined as Set<string> | undefined,
       };
     }
     if (escenario && sim) {
@@ -37,6 +38,7 @@ export function useMapaVivo() {
         frentes: t > 0 ? { centro: escenario, p: radioFrente("P", escenario.prof, t), s: radioFrente("S", escenario.prof, t) } : null,
         epicentro: alerta && alerta.fase === "confirmada" ? { lat: alerta.lat, lon: alerta.lon } : null,
         epicentroReal: t > 0 ? escenario : null,
+        enLinea: undefined as Set<string> | undefined,
       };
     }
     const vivos = Object.entries(intensidades).filter(([, v]) => Date.now() / 1000 - v.t < 20);
@@ -46,6 +48,8 @@ export function useMapaVivo() {
       mmi: Object.fromEntries(vivos.map(([k, v]) => [k, v.mmi])),
       pga: Object.fromEntries(vivos.map(([k, v]) => [k, v.pga])),
       t, sim: null,
+      // con datos en vivo, las estaciones que no transmiten se dibujan huecas (no se sabe qué registran)
+      enLinea: vivos.length ? new Set(vivos.map(([k]) => k)) : undefined,
       frentes: real ? { centro: real, p: radioFrente("P", real.profKm ?? 100, t), s: radioFrente("S", real.profKm ?? 100, t) } : null,
       epicentro: real ? { lat: real.lat, lon: real.lon } : null,
       epicentroReal: null,

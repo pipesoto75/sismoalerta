@@ -49,6 +49,10 @@ class Servicio:
             self.conexiones = boto3.resource("dynamodb", region_name=region).Table(os.environ["CONEXIONES"])
             self.ws = boto3.client("apigatewaymanagementapi", endpoint_url=os.environ["WS_ENDPOINT"], region_name=region)
         self.ultimo_latido = 0.0
+        # modo de operación: "demo" (réplicas del 10 de agosto) o "vivo" (estaciones públicas por SeedLink). Se lee de
+        # SSM cada 30 s, así se cambia sin redesplegar (scripts/vivo.sh)
+        self.modo, self._modo_t = "demo", 0.0
+        self.ssm = boto3.client("ssm", region_name=region) if os.environ.get("PARAM_MODO") else None
 
     def _iniciar_iteradores(self, tipo="LATEST"):
         for sh in self.kin.list_shards(StreamName=self.stream)["Shards"]:
@@ -96,13 +100,27 @@ class Servicio:
             return ahora
         return min(ahora, float(np.percentile(fines, 80)))
 
+    def actualizar_modo(self, ahora):
+        if self.ssm is None or ahora - self._modo_t < 30:
+            return
+        self._modo_t = ahora
+        try:
+            m = self.ssm.get_parameter(Name=os.environ["PARAM_MODO"])["Parameter"]["Value"].strip()
+        except Exception:  # noqa: BLE001 — si SSM falla se conserva el modo anterior
+            log.exception("modo")
+            return
+        if m in ("demo", "vivo") and m != self.modo:
+            log.warning("MODO %s -> %s", self.modo, m)
+            self.modo = m
+        self.asoc.preliminar_activa = self.modo != "vivo"
+
     def latido(self, ahora):
         """Cada 5 s: hora del servidor (para que el cliente corrija su reloj) y salud de la red."""
         if ahora - self.ultimo_latido < 5.0 or self.ws is None:
             return
         self.ultimo_latido = ahora
         lat = [ahora - e.t_fin for e in self.det.estado.values() if e.t_fin is not None and ahora - e.t_fin < 60]
-        self.pool.submit(self._difundir, {"tipo": "latido", "hora_servidor": ahora, "estaciones_activas": len(lat),
+        self.pool.submit(self._difundir, {"tipo": "latido", "hora_servidor": ahora, "estaciones_activas": len(lat), "modo": self.modo,
                                           "latencia_datos_mediana_s": round(float(sorted(lat)[len(lat) // 2]), 2) if lat else None})
 
     def intensidades(self, ahora, t_datos):
@@ -141,6 +159,7 @@ class Servicio:
         cambios = self.asoc.agregar(nuevas, t_datos, activas=activas)
         for s in cambios:
             self.publicar(s, ahora)
+        self.actualizar_modo(ahora)
         self.latido(ahora)
         try:
             self.intensidades(ahora, t_datos)

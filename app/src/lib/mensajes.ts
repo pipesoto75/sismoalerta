@@ -26,6 +26,7 @@ export function leerMensaje(texto: string): Mensaje | null {
       hora_servidor: o.hora_servidor,
       estaciones_activas: num(o.estaciones_activas) ? Math.max(0, Math.round(o.estaciones_activas)) : 0,
       latencia_datos_mediana_s: numONull(o.latencia_datos_mediana_s),
+      ...(o.modo === "vivo" || o.modo === "demo" ? { modo: o.modo } : {}),
     };
   }
 

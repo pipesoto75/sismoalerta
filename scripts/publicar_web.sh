@@ -14,6 +14,21 @@ API="$(python3 -c "import json;print(json.load(open('salidas-aws.json'))['SismoA
 echo "WebSocket: $WS"
 echo "API del panel: ${API:-(no hay: vuelva a desplegar el backend)}"
 
+# estaciones públicas en vivo que no estaban el 10 de agosto: se agregan al mapa de la app
+if [ -f datos/vivo/estaciones_vivo.csv ]; then
+  python3 - <<'PY'
+import csv, json
+ruta = "app/src/data/estaciones.json"
+est = json.load(open(ruta, encoding="utf-8")); ya = {e["id"] for e in est}; n = 0
+for r in csv.DictReader(open("datos/vivo/estaciones_vivo.csv", encoding="utf-8")):
+    k = f"{r['red']}.{r['estacion']}"
+    if k not in ya:
+        est.append({"id": k, "red": r["red"], "lat": round(float(r["lat"]), 4), "lon": round(float(r["lon"]), 4)}); ya.add(k); n += 1
+json.dump(est, open(ruta, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+print(f"Mapa: {n} estaciones en vivo nuevas agregadas ({len(est)} en total)")
+PY
+fi
+
 echo "== Construyendo la app"
 cd app
 npm ci --no-audit --no-fund

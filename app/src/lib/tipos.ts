@@ -10,6 +10,8 @@ export interface Latido {
   hora_servidor: number;          // segundos Unix del servidor
   estaciones_activas: number;
   latencia_datos_mediana_s: number | null;
+  /** "vivo": estaciones públicas en tiempo real; "demo": réplicas. */
+  modo?: "vivo" | "demo";
 }
 
 export interface MensajeSismo {

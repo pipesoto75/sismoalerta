@@ -5,17 +5,26 @@ DynamoDB guarda el catálogo de sismos y las conexiones WebSocket.
 
 Sin NAT Gateway (cuesta ~32 USD/mes): la tarea de Fargate corre en subred pública con IP pública.
 """
-import os
+import csv, os
 from aws_cdk import (Stack, Duration, RemovalPolicy, CfnOutput,
                      aws_kinesis as kinesis, aws_dynamodb as ddb, aws_events as events,
                      aws_events_targets as targets, aws_ec2 as ec2, aws_ecs as ecs, aws_logs as logs,
                      aws_lambda as lambda_, aws_apigatewayv2 as apigw, aws_apigatewayv2_integrations as integ,
-                     aws_iam as iam)
+                     aws_iam as iam, aws_ssm as ssm)
 from aws_cdk.aws_ecr_assets import Platform
 from constructs import Construct
 
 RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 LAMBDAS = os.path.join(os.path.dirname(__file__), "lambdas")
+VIVO = os.path.join(RAIZ, "datos", "vivo", "estaciones_vivo.csv")
+
+
+def selectores_vivo() -> str:
+    """Estaciones públicas en vivo (las encuentra scripts/probar_vivo.py), como «RED_EST:CANAL,…»; solo EarthScope."""
+    if not os.path.exists(VIVO):
+        return ""
+    with open(VIVO, newline="", encoding="utf-8") as f:
+        return ",".join(f"{r['red']}_{r['estacion']}:{r['canal']}" for r in csv.DictReader(f) if r["fuente"] == "EarthScope")
 
 
 class SismoAlertaStack(Stack):
@@ -43,13 +52,15 @@ class SismoAlertaStack(Stack):
                                           runtime_platform=ecs.RuntimePlatform(
                                               cpu_architecture=ecs.CpuArchitecture.X86_64,
                                               operating_system_family=ecs.OperatingSystemFamily.LINUX))
+        # una sola imagen para el detector y la ingesta
+        imagen = ecs.ContainerImage.from_asset(RAIZ, platform=Platform.LINUX_AMD64,
+                                               exclude=["infra", ".git", ".venv", "docs", "tests", "web", "datos/10ago", "app", "scripts", "*.zip"])
         contenedor = tarea.add_container("detector",
-                            image=ecs.ContainerImage.from_asset(RAIZ, platform=Platform.LINUX_AMD64,
-                                                               exclude=["infra", ".git", ".venv", "docs", "tests", "web", "datos/10ago", "app", "scripts", "*.zip"]),
+                            image=imagen,
                             command=["python", "-m", "sismoalerta.servicio_detector"],
                             environment={"STREAM": stream.stream_name, "BUS": bus.event_bus_name,
                                          "TABLA": sismos.table_name, "ESTACIONES": "datos/estaciones.csv",
-                                         "AWS_REGION": self.region},
+                                         "AWS_REGION": self.region, "PARAM_MODO": "/sismoalerta/modo"},
                             logging=ecs.LogDrivers.aws_logs(stream_prefix="detector",
                                                             log_retention=logs.RetentionDays.ONE_WEEK))
         stream.grant_read(tarea.task_role)
@@ -59,6 +70,28 @@ class SismoAlertaStack(Stack):
                            assign_public_ip=True, service_name="detector",
                            vpc_subnets=ec2.SubnetSelection(subnet_type=ec2.SubnetType.PUBLIC),
                            min_healthy_percent=0, circuit_breaker=ecs.DeploymentCircuitBreaker(rollback=True))
+        # modo del detector: "demo" o "vivo" (lo cambia scripts/vivo.sh; el detector lo lee cada 30 s)
+        modo = ssm.StringParameter(self, "Modo", parameter_name="/sismoalerta/modo", string_value="demo",
+                                   description="demo (réplicas) o vivo (estaciones públicas por SeedLink)")
+        modo.grant_read(tarea.task_role)
+
+        # ---------- ingesta en vivo: estaciones públicas de EarthScope (parte de la red del SGC, Ecuador…) -> Kinesis.
+        # Empieza APAGADA (0 tareas): se enciende con scripts/vivo.sh encender. 0,25 vCPU ≈ 9 USD/mes encendida.
+        sel = selectores_vivo()
+        if sel:
+            t_ing = ecs.FargateTaskDefinition(self, "TareaIngesta", cpu=256, memory_limit_mib=512,
+                                              runtime_platform=ecs.RuntimePlatform(
+                                                  cpu_architecture=ecs.CpuArchitecture.X86_64,
+                                                  operating_system_family=ecs.OperatingSystemFamily.LINUX))
+            t_ing.add_container("ingesta", image=imagen,
+                                command=["python", "-m", "sismoalerta.ingesta"],
+                                environment={"STREAM": stream.stream_name, "SEEDLINK": "rtserve.earthscope.org:18000",
+                                             "SELECTORES": sel, "AWS_REGION": self.region},
+                                logging=ecs.LogDrivers.aws_logs(stream_prefix="ingesta", log_retention=logs.RetentionDays.ONE_WEEK))
+            stream.grant_write(t_ing.task_role)
+            ecs.FargateService(self, "Ingesta", cluster=cluster, task_definition=t_ing, desired_count=0,
+                               assign_public_ip=True, service_name="ingesta",
+                               vpc_subnets=ec2.SubnetSelection(subnet_type=ec2.SubnetType.PUBLIC), min_healthy_percent=0)
 
         # ---------- WebSocket
         def fn(nombre, archivo, env, segundos=10):

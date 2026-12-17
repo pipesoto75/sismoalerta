@@ -95,10 +95,14 @@ def test_catalogo_lee_el_formato_del_sgc_y_cae_al_usgs(monkeypatch):
     texto = ("#EventID|Time|Latitude|Longitude|Depth/km|Author|Catalog|Contributor|ContributorID|MagType|Magnitude|MagAuthor|EventLocationName\n"
              "SGC2026pqrs|2026-08-10T12:34:28.5|4.86|-76.25|116.0|SGC|SGC|SGC|x|Mw|7.4|SGC|San José del Palmar - Chocó, Colombia\n"
              "malo|no-es-fecha|x|y|z|a|b|c|d|e|f|g|h\n")
-    monkeypatch.setattr(sis, "_bajar", lambda url, p, segundos=6: texto)
+    def solo_fdsn(url, p, segundos=6):
+        if "feed" in url:
+            raise TimeoutError
+        return texto
+    monkeypatch.setattr(sis, "_bajar", solo_fdsn)
     r = sis.handler({"queryStringParameters": {"dias": "500", "mmin": "-3"}}, None)
     d = _j.loads(r["body"])
-    assert r["statusCode"] == 200 and d["fuente"].startswith("Servicio Geológico") and d["dias"] == 31 and d["mmin"] == 0
+    assert r["statusCode"] == 200 and d["fuente"] == "Servicio Geológico Colombiano (FDSN)" and d["dias"] == 31 and d["mmin"] == 0
     assert d["sismos"] == [{"id": "SGC2026pqrs", "t": 1786365268.5, "lat": 4.86, "lon": -76.25, "prof": 116.0, "mag": 7.4,
                             "tipoMag": "Mw", "lugar": "San José del Palmar - Chocó, Colombia"}]
 
@@ -111,3 +115,27 @@ def test_catalogo_lee_el_formato_del_sgc_y_cae_al_usgs(monkeypatch):
     monkeypatch.setattr(sis, "_bajar", bajar)
     d = _j.loads(sis.handler({}, None)["body"])
     assert d["fuente"].startswith("USGS") and d["sismos"][0]["mag"] == 7.4
+
+
+
+def test_catalogo_usa_la_feed_publica_del_sgc(monkeypatch):
+    import importlib, json as _j, time as _t
+    sis = importlib.reload(importlib.import_module("sismos"))
+    ahora = _t.gmtime(_t.time() - 3600)
+    utc = _t.strftime("%Y-%m-%d %H:%M", ahora)
+    feed = {"type": "FeatureCollection", "features": [
+        {"id": "SGC2026a", "geometry": {"coordinates": [4.4185, -76.7934, 36.0]},   # el SGC: [lat, lon, prof]
+         "properties": {"mag": 2.5, "magType": "M", "place": "Istmina, Chocó, Colombia", "utcTime": utc, "status": "automatic",
+                        "closerTowns": "Sipí (Chocó) 31 km", "felt": 3, "maxPGA": None,
+                        "beachBall": "https://xylon.sgc.gov.co/eqevents/x/beachball_small.png"}},
+        {"id": "SGC2026b", "geometry": {"coordinates": [-74.98, 3.76, 3.0]},          # por si algún día viene en orden GeoJSON
+         "properties": {"mag": 1.0, "magType": "M", "place": "Coyaima, Tolima, Colombia", "utcTime": utc}},
+        {"id": "malo", "geometry": {"coordinates": [4.0, -75.0, 5.0]}, "properties": {"mag": 3.0, "utcTime": "ayer",
+         "beachBall": "https://evil.example.com/x.png"}}]}
+    monkeypatch.setattr(sis, "_bajar", lambda url, p, segundos=6: _j.dumps(feed))
+    d = _j.loads(sis.handler({"queryStringParameters": {"dias": "1", "mmin": "0"}}, None)["body"])
+    assert d["fuente"] == "Servicio Geológico Colombiano" and "aviso" not in d
+    a, b = sorted(d["sismos"], key=lambda x: x["id"])
+    assert (a["lat"], a["lon"], a["prof"], a["sentido"], a["estado"]) == (4.418, -76.793, 36.0, 3, "automatic")
+    assert a["mecanismo"].startswith("https://xylon.sgc.gov.co/") and a["municipios"].startswith("Sipí")
+    assert (b["lat"], b["lon"]) == (3.76, -74.98) and "mecanismo" not in b

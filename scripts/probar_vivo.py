@@ -5,7 +5,7 @@
 
 Consulta los servidores SeedLink públicos (sin clave) y cruza la lista con las coordenadas de cada estación
 (servicio FDSN de cada centro de datos). Se queda con las que están dentro del recuadro de Colombia y vecinos
-(lat −5…14, lon −82…−66) y que tienen componente vertical (HHZ, BHZ, EHZ, HNZ o SHZ).
+(por defecto lat −8…16, lon −86…−58: Colombia y vecinos) y que tienen componente vertical (HHZ, BHZ, EHZ, HNZ o SHZ).
 
 Fuentes abiertas que se prueban:
   * EarthScope (antes IRIS): rtserve.earthscope.org:18000 — retransmite parte de la red CM del SGC, Ecuador (EC),
@@ -18,7 +18,10 @@ no se incluye. El SeedLink del SGC (sismo.sgc.gov.co:18000) no es público.
 import argparse, csv, io, os, sys, time, urllib.request
 from collections import defaultdict
 
-CAJA = (-5.0, 14.0, -82.0, -66.0)
+# Por defecto, Colombia y vecinos amplios (Panamá, Costa Rica, Venezuela, Ecuador, norte de Perú, Caribe sur): las
+# estaciones vecinas también ven primero los sismos de las fronteras y de la costa pacífica.
+CAJAS = {"colombia": (-5.0, 14.0, -82.0, -66.0), "amplia": (-8.0, 16.0, -86.0, -58.0)}
+CAJA = CAJAS["amplia"]
 VERTICALES = ("HHZ", "BHZ", "EHZ", "HNZ", "SHZ")
 SERVIDORES = [
     ("EarthScope", "rtserve.earthscope.org", 18000, "https://service.earthscope.org/fdsnws/station/1/query"),
@@ -43,6 +46,19 @@ def coordenadas(url_fdsn: str) -> dict[tuple[str, str], tuple[float, float, str]
             continue
         out[(fila[0].strip(), fila[1].strip())] = (float(fila[2]), float(fila[3]), fila[5].strip())
     return out
+
+
+def sensibilidad(url_fdsn: str, red: str, est: str, canal: str) -> float | None:
+    """Cuentas por m/s del canal (para que la intensidad y el PGA en vivo salgan en unidades reales)."""
+    q = f"{url_fdsn}?net={red}&sta={est}&cha={canal}&level=channel&format=text&endafter={time.strftime('%Y-%m-%d')}"
+    try:
+        with urllib.request.urlopen(q, timeout=20) as r:
+            for fila in csv.reader(io.StringIO(r.read().decode("utf-8", "replace")), delimiter="|"):
+                if fila and not fila[0].lstrip().startswith("#") and len(fila) > 13 and fila[13].strip().upper() in ("M/S", "M/SEC"):
+                    return float(fila[11])
+    except Exception:  # noqa: BLE001
+        pass
+    return None
 
 
 def flujos(host: str, puerto: int) -> dict[tuple[str, str], set[str]]:
@@ -89,8 +105,11 @@ def escuchando(host: str, puerto: int, estaciones, segundos: int) -> dict[tuple[
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--caja", choices=list(CAJAS), default="amplia", help="región (por defecto: amplia)")
     ap.add_argument("--escuchar", type=int, default=45, help="segundos de escucha en servidores sin lista (EarthScope)")
     a = ap.parse_args()
+    global CAJA
+    CAJA = CAJAS[a.caja]
     filas = []
     for nombre, host, puerto, fdsn in SERVIDORES:
         print(f"== {nombre} ({host}:{puerto})")
@@ -120,7 +139,8 @@ def main():
                 continue
             lat, lon, sitio = coords[(red, est)]
             filas.append({"fuente": nombre, "servidor": f"{host}:{puerto}", "red": red, "estacion": est,
-                          "canal": vert[0], "lat": lat, "lon": lon, "sitio": sitio})
+                          "canal": vert[0], "lat": lat, "lon": lon, "sitio": sitio,
+                          "sensibilidad": sensibilidad(fdsn, red, est, vert[0]) or ""})
             n += 1
         print(f"   {len(vivos)} estaciones transmitiendo en total; {n} en Colombia y alrededores con componente vertical")
     if not filas:
@@ -138,6 +158,7 @@ def main():
         por_red[x["red"]] += 1
     print(f"\nTotal: {len(filas)} estaciones · " + ", ".join(f"{k}: {v}" for k, v in sorted(por_red.items(), key=lambda kv: -kv[1])))
     print("Guardado en datos/vivo/estaciones_vivo.csv")
+    print("Siguiente paso: bash scripts/desplegar.sh (crea la ingesta en vivo, apagada) y luego bash scripts/vivo.sh encender")
 
     return 0
 

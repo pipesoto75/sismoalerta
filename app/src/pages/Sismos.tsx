@@ -6,11 +6,23 @@ import { Hoja, useEsMovil, type Posicion as PosHoja } from "../components/Hoja";
 import { Icon } from "../components/Icon";
 import { fmt } from "../components/ui";
 import { distanciaGrados, KM_POR_GRADO } from "../lib/tiempos";
+import { geoContains } from "d3-geo";
+import type { Feature } from "geojson";
+import paises from "../data/paises.json";
 
-interface Sismo { id: string; t: number; lat: number; lon: number; prof: number; mag: number; tipoMag: string; lugar: string }
+const COLOMBIA = (paises as unknown as { features: Feature[] }).features.find((f) => (f.properties as { nombre: string }).nombre === "Colombia")!;
+/** En Colombia (o frente a sus costas: el catálogo lo nombra con un municipio colombiano). */
+const enColombia = (q: { lat: number; lon: number; lugar: string }) => /colombia/i.test(q.lugar) || geoContains(COLOMBIA, [q.lon, q.lat]);
+
+interface Sismo {
+  id: string; t: number; lat: number; lon: number; prof: number; mag: number; tipoMag: string; lugar: string;
+  // solo con la feed del SGC
+  municipios?: string; estado?: string; sentido?: number; pgaMax?: number; mecanismo?: string;
+}
 interface Catalogo { fuente: string; actualizado: number; dias: number; mmin: number; sismos: Sismo[] }
 
-const PERIODOS = [{ dias: 1, txt: "24 h" }, { dias: 7, txt: "7 días" }, { dias: 30, txt: "30 días" }];
+// el SGC publica todos los sismos de los últimos 5 días y los destacados de los últimos 30
+const PERIODOS = [{ dias: 1, txt: "24 h" }, { dias: 5, txt: "5 días" }, { dias: 30, txt: "30 días" }];
 const MAGS = [2, 3, 4, 5];
 const FECHA = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Bogota" });
 
@@ -26,13 +38,14 @@ function hace(seg: number) {
 export default function Sismos() {
   const s = useSismo();
   const movil = useEsMovil();
-  const [dias, setDias] = useState(7);
+  const [dias, setDias] = useState(5);
   const [mmin, setMmin] = useState(2);
   const [cat, setCat] = useState<Catalogo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
   const [elegido, setElegido] = useState<string | null>(null);
   const [hoja, setHoja] = useState<PosHoja>("media");
+  const [soloColombia, setSoloColombia] = useState(true);
 
   useEffect(() => {
     if (!URL_API) { setError("Esta copia de la app no tiene configurada la API."); return; }
@@ -59,7 +72,7 @@ export default function Sismos() {
     return () => { vivo = false; clearInterval(id); };
   }, [dias, mmin]);
 
-  const lista = useMemo(() => cat?.sismos ?? [], [cat]);
+  const lista = useMemo(() => (cat?.sismos ?? []).filter((q) => !soloColombia || enColombia(q)), [cat, soloColombia]);
   const sel = lista.find((x) => x.id === elegido) ?? null;
   const stats = useMemo(() => {
     if (!lista.length) return null;
@@ -83,6 +96,9 @@ export default function Sismos() {
             className={`min-h-[36px] px-2.5 font-mono text-[13px] ${mmin === m ? "bg-hueso text-noche" : "text-hueso/65"}`}>M{m}+</button>
         ))}
       </div>
+      <label className="flex items-center gap-2 text-[13px] text-hueso/70">
+        <input type="checkbox" checked={soloColombia} onChange={(e) => setSoloColombia(e.target.checked)} className="h-4 w-4 accent-[#E5392B]" />Solo Colombia
+      </label>
     </div>
   );
 
@@ -112,6 +128,23 @@ export default function Sismos() {
         <div><dt className="text-hueso/50">{distUsuario(sel) !== null ? "De usted" : "Posición"}</dt>
           <dd className="font-mono">{distUsuario(sel) !== null ? `${fmt(distUsuario(sel)!, 0)} km` : `${sel.lat.toFixed(2)}, ${sel.lon.toFixed(2)}`}</dd></div>
       </dl>
+      {(sel.municipios || sel.estado || sel.sentido || sel.pgaMax !== undefined || sel.mecanismo) && (
+        <div className="mt-3 flex gap-3 border-t border-borde pt-3 text-[13px]">
+          <div className="min-w-0 flex-1 space-y-1">
+            {sel.municipios && <p><span className="text-hueso/50">Municipios cercanos: </span>{sel.municipios}</p>}
+            {sel.estado && <p><span className="text-hueso/50">Estado: </span>{/manual|review/i.test(sel.estado) ? "revisado por un sismólogo del SGC" : "automático (puede cambiar)"}</p>}
+            {sel.sentido !== undefined && <p><span className="text-hueso/50">Reportes de «lo sentí»: </span><span className="font-mono">{sel.sentido}</span></p>}
+            {sel.pgaMax !== undefined && <p><span className="text-hueso/50">PGA máximo registrado: </span><span className="font-mono">{fmt(sel.pgaMax, 1)} gal</span></p>}
+          </div>
+          {sel.mecanismo && (
+            <figure className="shrink-0 text-center">
+              <img src={sel.mecanismo} alt="Mecanismo focal (pelota de playa) calculado por el SGC" className="h-16 w-16 rounded-full bg-white p-0.5" loading="lazy" referrerPolicy="no-referrer"
+                onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }} />
+              <figcaption className="mt-1 text-[11px] text-hueso/45">Mecanismo focal</figcaption>
+            </figure>
+          )}
+        </div>
+      )}
       <Link to={`/simulador?lat=${sel.lat}&lon=${sel.lon}&prof=${sel.prof}&mag=${sel.mag}&nombre=${encodeURIComponent(`M ${fmt(sel.mag)} · ${sel.lugar || "catálogo SGC"}`.slice(0, 60))}`}
         className="btn-o mt-3 w-full"><Icon nombre="mapa" className="h-4 w-4" />Simular este sismo y su alerta</Link>
     </div>
@@ -122,7 +155,7 @@ export default function Sismos() {
       {error && <p className="rounded-md border border-magma/40 bg-magma/[0.06] px-3 py-2 text-[13px] text-hueso/80">{error}</p>}
       {stats && (
         <div className="grid grid-cols-3 gap-2">
-          <Cifra k="Sismos" v={String(stats.n)} sub={`M ${mmin}+ · ${PERIODOS.find((p) => p.dias === dias)?.txt}`} />
+          <Cifra k="Sismos" v={String(stats.n)} sub={`M ${mmin}+ · ${PERIODOS.find((p) => p.dias === dias)?.txt}${dias > 5 && cat?.fuente === "Servicio Geológico Colombiano" ? " (destacados)" : ""}`} />
           <Cifra k="El mayor" v={`M ${fmt(stats.max.mag)}`} sub={stats.max.lugar.split(",")[0] || "–"} />
           <Cifra k="Superficiales" v={`${Math.round((100 * stats.sup) / stats.n)} %`} sub="menos de 70 km" />
         </div>
@@ -153,7 +186,7 @@ export default function Sismos() {
       </div>
       {cat && (
         <p className="text-[12px] leading-snug text-hueso/45">
-          Fuente: {cat.fuente}. Localizaciones y magnitudes preliminares: pueden cambiar cuando el SGC las revisa. Se actualiza cada minuto
+          Fuente: {cat.fuente}{cat.fuente === "Servicio Geológico Colombiano" ? " (feeds públicas de su página de sismos)" : ""}.{dias > 5 && cat.fuente === "Servicio Geológico Colombiano" && " Para más de 5 días el SGC publica solo los sismos destacados."}{!cat.fuente.startsWith("Servicio") && " Las magnitudes y lugares del USGS pueden diferir de los del SGC."} Localizaciones y magnitudes preliminares: pueden cambiar cuando el SGC las revisa. Se actualiza cada minuto
           (última consulta {hace(s.ahora - cat.actualizado)}). La información oficial es la que publica el Servicio Geológico Colombiano.
         </p>
       )}

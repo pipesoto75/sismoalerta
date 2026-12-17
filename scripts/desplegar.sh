@@ -9,6 +9,23 @@ if [ ! -f datos/10ago/estaciones.csv ]; then
   echo "Falta datos/10ago/estaciones.csv: corre primero python scripts/descargar_10ago.py"; exit 1
 fi
 cp datos/10ago/estaciones.csv datos/estaciones.csv      # tabla de estaciones que usa el detector en la nube
+# + las estaciones públicas en vivo que no estaban el 10 de agosto (las encuentra scripts/probar_vivo.py)
+if [ -f datos/vivo/estaciones_vivo.csv ]; then
+  python3 - <<'PY'
+import csv
+ruta = "datos/estaciones.csv"
+filas = list(csv.DictReader(open(ruta, encoding="utf-8")))
+ya = {r["id"] for r in filas}
+nuevas = 0
+for r in csv.DictReader(open("datos/vivo/estaciones_vivo.csv", encoding="utf-8")):
+    k = f"{r['red']}.{r['estacion']}"
+    if r["fuente"] == "EarthScope" and k not in ya:
+        filas.append({"id": k, "lat": r["lat"], "lon": r["lon"], "sensibilidad": r.get("sensibilidad") or "1e9"}); ya.add(k); nuevas += 1
+with open(ruta, "w", newline="", encoding="utf-8") as f:
+    w = csv.DictWriter(f, fieldnames=["id", "lat", "lon", "sensibilidad"]); w.writeheader(); w.writerows(filas)
+print(f"Estaciones en vivo: {nuevas} nuevas agregadas a la tabla del detector")
+PY
+fi
 
 # clave del panel de la charla (/admin): se genera una vez y se guarda solo en este computador
 if [ ! -f .clave-admin ]; then

@@ -2,6 +2,20 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Catálogo con las feeds del SGC y más estaciones en vivo (16 de diciembre, noche)
+
+- La Lambda `sismos` usa primero las feeds GeoJSON públicas del SGC (`archive.sgc.gov.co/feed/v1.0.1/summary/five_days_all.json` y `thirty_days_important.json`), las mismas de su página de sismos. Ojo: el SGC escribe las coordenadas como [lat, lon, prof]; se detecta el orden por los rangos. Después prueba el FDSN del SGC y, al final, el USGS.
+- La ficha del sismo muestra municipios cercanos, si está revisado o es automático, reportes de «lo sentí», PGA máximo y el mecanismo focal (pelota de playa) cuando el SGC lo publica. Periodos: 24 h, 5 días (todos) y 30 días (destacados).
+- `probar_vivo.py` busca por defecto en una región más amplia (lat −8…16, lon −86…−58): Panamá, Costa Rica, Venezuela, Ecuador, norte del Perú y el Caribe sur. `publicar_web.sh` agrega al mapa las estaciones en vivo que no estaban el 10 de agosto, y la ficha de cada estación dice a qué red pertenece.
+
+## Monitor en vivo con estaciones públicas (16 de diciembre, noche)
+
+- `scripts/probar_vivo.py` encontró 18 estaciones públicas en vivo en EarthScope: 6 del SGC (HEL, LCBC, PRV, RUS, SMAR, URI), 9 de Ecuador, 2 de la red mundial (IU.OTAV, IU.SDV) y Aruba. Ahora también descarga la sensibilidad real de cada canal.
+- Servicio nuevo `ingesta` en Fargate (0,25 vCPU, empieza apagado) que lee esas estaciones por SeedLink y las manda al mismo Kinesis del detector. `desplegar.sh` lo crea solo si existe `datos/vivo/estaciones_vivo.csv` y agrega a la tabla del detector las estaciones que no estaban el 10 de agosto.
+- `scripts/vivo.sh encender|apagar|estado`: enciende ingesta y detector y pone el modo «vivo» en SSM (`/sismoalerta/modo`). El detector lo lee cada 30 s; en modo vivo la alerta de una sola estación queda apagada (red demasiado rala) y el latido informa el modo.
+- App: en vivo, las estaciones que transmiten se ven llenas y las demás huecas; el estado dice «En vivo». Convenciones actualizadas.
+- Catálogo: casilla «Solo Colombia» (activa por defecto) y la Lambda informa por qué no respondió el SGC («aviso»).
+
 ## Catálogo de sismos del SGC (16 de diciembre, noche)
 
 - Pestaña nueva **Sismos**: los sismos recientes de Colombia (24 h, 7 o 30 días; M2+ a M5+) en un mapa (círculo por magnitud, color por profundidad) y en una lista. Al tocar uno: lugar, hora, profundidad, magnitud, distancia a usted y «Simular este sismo y su alerta», que abre el simulador con ese epicentro.
