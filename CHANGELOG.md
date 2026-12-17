@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Dominio sismoalerta.co y respaldo EMSC (16 de diciembre, noche)
+
+- La app queda en https://sismoalerta.co (y www), con el DNS en Route 53 y el certificado administrado por Amplify.
+- El SGC no envía cabeceras CORS, así que el navegador tampoco puede leer sus feeds desde otra página. El catálogo cae
+  ahora al EMSC (seismicportal.eu, que recibe sismos del SGC y lista sismos más pequeños) antes que al USGS.
+
 ## Catálogo del SGC leído desde el navegador (16 de diciembre, noche)
 
 - Desde AWS el SGC responde 403 a sus feeds (bloquea servidores en la nube) y 404 al FDSN de eventos. Ahora la pestaña «Sismos» pide las feeds directamente desde el navegador de cada persona (como la página del SGC); si no puede, usa la API propia (que cae al USGS).

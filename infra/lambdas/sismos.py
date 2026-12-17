@@ -6,7 +6,9 @@ Fuentes, en orden:
      (destacados, 30 días). Traen además municipios cercanos, estado (automático/revisado), reportes de «lo sentí»,
      PGA máximo y el mecanismo focal cuando existe.
   2. El servicio FDSN de eventos del SGC (sismo.sgc.gov.co:8080).
-  3. El catálogo del USGS para la misma región. La respuesta dice siempre qué fuente se usó («fuente»).
+  3. El EMSC (Centro Sismológico Euromediterráneo, seismicportal.eu), que recibe sismos del SGC y de otras agencias
+     de la región y lista sismos más pequeños que el USGS.
+  4. El catálogo del USGS para la misma región. La respuesta dice siempre qué fuente se usó («fuente»).
 La respuesta se guarda 60 s en la memoria de la Lambda para no cargar los servidores del SGC.
 
 Parámetros: dias (1–31, por defecto 7) y mmin (0–9, por defecto 2.0).
@@ -17,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 CAJA = {"minlatitude": -5, "maxlatitude": 14, "minlongitude": -82, "maxlongitude": -66}
 SGC = "http://sismo.sgc.gov.co:8080/fdsnws/event/1/query"
 FEED = "https://archive.sgc.gov.co/feed/v1.0.1/summary/"
+EMSC = "https://www.seismicportal.eu/fdsnws/event/1/query"
 USGS = "https://earthquake.usgs.gov/fdsnws/event/1/query"
 CACHE: dict[tuple, tuple[float, dict]] = {}
 AGENTE = {"User-Agent": "SismoAlerta-UTP/1.0 (proyecto académico, AWS Student Builder Group UTP)"}
@@ -125,6 +128,32 @@ def desde_sgc(inicio, mmin):
     return out
 
 
+def _region(v):
+    """«NORTHERN COLOMBIA» → «Northern Colombia» (el EMSC escribe las regiones Flinn-Engdahl en mayúsculas)."""
+    return " ".join(w if w.isdigit() else w.capitalize() for w in str(v or "").split())[:80]
+
+
+def desde_emsc(inicio, mmin):
+    d = json.loads(_bajar(EMSC, {**CAJA, "starttime": inicio, "minmagnitude": mmin, "format": "json", "orderby": "time", "limit": 1000}) or "{}")
+    out = []
+    for f in d.get("features", []):
+        p = f.get("properties") or {}
+        g = (f.get("geometry") or {}).get("coordinates") or [None, None, None]
+        lat = p.get("lat", g[1] if len(g) > 1 else None)
+        lon = p.get("lon", g[0] if g else None)
+        prof = p.get("depth", abs(g[2]) if len(g) > 2 and g[2] is not None else 0)
+        t = _epoca(str(p.get("time") or ""))
+        if None in (lat, lon, t) or p.get("mag") is None:
+            continue
+        s = {"id": str(f.get("id") or p.get("unid") or "")[:40], "t": round(t, 1), "lat": round(float(lat), 3),
+             "lon": round(float(lon), 3), "prof": round(abs(float(prof or 0)), 1), "mag": round(float(p["mag"]), 1),
+             "tipoMag": str(p.get("magtype") or "")[:6], "lugar": _region(p.get("flynn_region"))}
+        if p.get("auth"):
+            s["agencia"] = str(p["auth"]).strip()[:12]   # quién calculó el sismo («SGC» cuando lo envió el SGC)
+        out.append(s)
+    return out
+
+
 def desde_usgs(inicio, mmin):
     d = json.loads(_bajar(USGS, {**CAJA, "starttime": inicio, "minmagnitude": mmin, "format": "geojson", "orderby": "time", "limit": 1000}))
     out = []
@@ -150,6 +179,7 @@ def handler(event, context):
         inicio = (datetime.now(timezone.utc) - timedelta(days=dias)).strftime("%Y-%m-%dT%H:%M:%S")
         cuerpo, errores = None, []
         for nombre, fn in (("Servicio Geológico Colombiano", desde_feed_sgc), ("Servicio Geológico Colombiano (FDSN)", desde_sgc),
+                           ("EMSC (respaldo: el SGC no permite consultas desde la app)", desde_emsc),
                            ("USGS (respaldo: el SGC no respondió)", desde_usgs)):
             try:
                 sismos = fn(inicio, mmin)

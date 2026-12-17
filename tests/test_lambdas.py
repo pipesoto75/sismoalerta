@@ -108,7 +108,7 @@ def test_catalogo_lee_el_formato_del_sgc_y_cae_al_usgs(monkeypatch):
 
     sis.CACHE.clear()
     def bajar(url, p, segundos=6):
-        if "sgc" in url:
+        if "sgc" in url or "seismicportal" in url:
             raise TimeoutError
         return _j.dumps({"features": [{"id": "us1", "properties": {"time": 1786365268500, "mag": 7.4, "magType": "mww", "place": "Colombia"},
                                         "geometry": {"coordinates": [-76.26, 4.86, 116.0]}}]})
@@ -116,6 +116,26 @@ def test_catalogo_lee_el_formato_del_sgc_y_cae_al_usgs(monkeypatch):
     d = _j.loads(sis.handler({}, None)["body"])
     assert d["fuente"].startswith("USGS") and d["sismos"][0]["mag"] == 7.4
 
+
+
+def test_catalogo_cae_al_emsc_si_el_sgc_bloquea(monkeypatch):
+    import importlib, json as _j
+    sis = importlib.reload(importlib.import_module("sismos"))
+    emsc = {"type": "FeatureCollection", "features": [
+        {"id": "20261216_0000123", "geometry": {"type": "Point", "coordinates": [-75.71, 4.81, -12.0]},
+         "properties": {"lat": 4.81, "lon": -75.71, "depth": 12.0, "mag": 3.1, "magtype": "ml", "auth": "SGC",
+                        "time": "2026-12-16T03:12:34.5Z", "flynn_region": "CENTRAL COLOMBIA"}},
+        {"id": "sin_mag", "geometry": {"coordinates": [-75.0, 4.0, -5.0]}, "properties": {"time": "2026-12-16T01:00:00Z"}}]}
+    def bajar(url, p, segundos=6):
+        if "sgc" in url:
+            raise OSError("HTTP Error 403: Forbidden")
+        assert "seismicportal" in url and p["format"] == "json"
+        return _j.dumps(emsc)
+    monkeypatch.setattr(sis, "_bajar", bajar)
+    d = _j.loads(sis.handler({}, None)["body"])
+    assert d["fuente"].startswith("EMSC") and len(d["aviso"]) == 2
+    assert d["sismos"] == [{"id": "20261216_0000123", "t": 1797390754.5, "lat": 4.81, "lon": -75.71, "prof": 12.0, "mag": 3.1,
+                            "tipoMag": "ml", "lugar": "Central Colombia", "agencia": "SGC"}]
 
 
 def test_catalogo_usa_la_feed_publica_del_sgc(monkeypatch):

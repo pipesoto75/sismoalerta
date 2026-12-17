@@ -31,7 +31,7 @@ function hace(seg: number) {
   return `hace ${d} ${d === 1 ? "día" : "días"}`;
 }
 
-/** Sismos recientes en Colombia según el catálogo del Servicio Geológico Colombiano (o del USGS si el SGC no responde). */
+/** Sismos recientes en Colombia según el catálogo del Servicio Geológico Colombiano (o del EMSC / USGS si el SGC no responde). */
 export default function Sismos() {
   const s = useSismo();
   const movil = useEsMovil();
@@ -137,11 +137,12 @@ export default function Sismos() {
         <div><dt className="text-hueso/50">{distUsuario(sel) !== null ? "De usted" : "Posición"}</dt>
           <dd className="font-mono">{distUsuario(sel) !== null ? `${fmt(distUsuario(sel)!, 0)} km` : `${sel.lat.toFixed(2)}, ${sel.lon.toFixed(2)}`}</dd></div>
       </dl>
-      {(sel.municipios || sel.estado || sel.sentido || sel.pgaMax !== undefined || sel.mecanismo) && (
+      {(sel.municipios || sel.estado || sel.agencia || sel.sentido || sel.pgaMax !== undefined || sel.mecanismo) && (
         <div className="mt-3 flex gap-3 border-t border-borde pt-3 text-[13px]">
           <div className="min-w-0 flex-1 space-y-1">
             {sel.municipios && <p><span className="text-hueso/50">Municipios cercanos: </span>{sel.municipios}</p>}
             {sel.estado && <p><span className="text-hueso/50">Estado: </span>{/manual|review/i.test(sel.estado) ? "revisado por un sismólogo del SGC" : "automático (puede cambiar)"}</p>}
+            {sel.agencia && <p><span className="text-hueso/50">Calculado por: </span>{/^SGC/i.test(sel.agencia) ? "Servicio Geológico Colombiano (vía EMSC)" : sel.agencia}</p>}
             {sel.sentido !== undefined && <p><span className="text-hueso/50">Reportes de «lo sentí»: </span><span className="font-mono">{sel.sentido}</span></p>}
             {sel.pgaMax !== undefined && <p><span className="text-hueso/50">PGA máximo registrado: </span><span className="font-mono">{fmt(sel.pgaMax, 1)} gal</span></p>}
           </div>
@@ -195,7 +196,9 @@ export default function Sismos() {
       </div>
       {cat && (
         <p className="text-[12px] leading-snug text-hueso/45">
-          Fuente: {cat.fuente}{cat.fuente === "Servicio Geológico Colombiano" ? " (feeds públicas de su página de sismos)" : ""}.{dias > 5 && cat.fuente === "Servicio Geológico Colombiano" && " Para más de 5 días el SGC publica solo los sismos destacados."}{!cat.fuente.startsWith("Servicio") && " Las magnitudes y lugares del USGS pueden diferir de los del SGC."} Localizaciones y magnitudes preliminares: pueden cambiar cuando el SGC las revisa. Se actualiza cada minuto
+          Fuente: {cat.fuente}{cat.fuente === "Servicio Geológico Colombiano" ? " (feeds públicas de su página de sismos)" : ""}.{dias > 5 && cat.fuente === "Servicio Geológico Colombiano" && " Para más de 5 días el SGC publica solo los sismos destacados."}{!cat.fuente.startsWith("Servicio") && (cat.sismos.some((q) => /^SGC/i.test(q.agencia ?? ""))
+            ? ` ${cat.sismos.filter((q) => /^SGC/i.test(q.agencia ?? "")).length} de ${cat.sismos.length} sismos los calculó el SGC y los reenvió al EMSC; los demás son de otras agencias.`
+            : ` Las magnitudes y lugares del ${cat.fuente.split(" ")[0]} pueden diferir de los del SGC.`)} Localizaciones y magnitudes preliminares: pueden cambiar cuando el SGC las revisa. Se actualiza cada minuto
           (última consulta {hace(s.ahora - cat.actualizado)}). La información oficial es la que publica el Servicio Geológico Colombiano.
         </p>
       )}

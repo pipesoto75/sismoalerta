@@ -5,7 +5,7 @@
  */
 export interface SismoCatalogo {
   id: string; t: number; lat: number; lon: number; prof: number; mag: number; tipoMag: string; lugar: string;
-  municipios?: string; estado?: string; sentido?: number; pgaMax?: number; mecanismo?: string;
+  municipios?: string; estado?: string; agencia?: string; sentido?: number; pgaMax?: number; mecanismo?: string;
 }
 
 export const FEED_SGC = "https://archive.sgc.gov.co/feed/v1.0.1/summary/";
