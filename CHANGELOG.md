@@ -2,6 +2,13 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Detener simulacros desde el panel y prioridad del panel (16 de diciembre, noche)
+
+- Botón «Detener simulación en todos» en el panel: corta en todos los teléfonos el simulacro o la repetición del
+  10 de agosto en curso, y también las simulaciones locales de cada persona (alertas, ondas, intensidades y sirena).
+- Un simulacro del panel tiene prioridad: mientras dura, nadie puede iniciar ni detener simulaciones en su teléfono
+  (solo silenciar la sirena). Si llega uno nuevo del panel, reemplaza lo que cada persona estuviera simulando.
+
 ## Dominio sismoalerta.co y respaldo EMSC (16 de diciembre, noche)
 
 - La app queda en https://sismoalerta.co (y www), con el DNS en Route 53 y el certificado administrado por Amplify.

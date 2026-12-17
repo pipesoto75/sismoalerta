@@ -2,7 +2,8 @@
 
 GET  /admin/estado  -> teléfonos conectados y lo que reportan, más el último sismo del catálogo
 POST /admin/prueba  -> envía una alerta de PRUEBA a todos los teléfonos (igual que scripts/alerta_prueba.py)
-POST /admin/simulacro -> envía un sismo SIMULADO (epicentro, profundidad, magnitud y sus versiones de alerta); cada
+POST /admin/simulacro -> {"abortar": true} detiene en todos los teléfonos el simulacro o la repetición en curso
+                         (y las simulaciones locales de cada persona); si no, envía un sismo SIMULADO (epicentro, profundidad, magnitud y sus versiones de alerta); cada
                          teléfono lo reproduce en sincronía con el reloj del servidor: estaciones, ondas y alerta
 """
 import hmac, json, os, time
@@ -69,7 +70,7 @@ def handler(event, context):
         r = eventos.put_events(Entries=[dict(Source="sismoalerta.admin", DetailType="Simulacro",
                                              Detail=json.dumps(detalle), EventBusName=os.environ["BUS"])])
         return resp(200 if r["FailedEntryCount"] == 0 else 502, {"enviado": r["FailedEntryCount"] == 0, "id": detalle["id"],
-                                                                  "origen": detalle["origen"]})
+                                                                  "origen": detalle.get("origen")})
 
     return resp(404, {"error": "Ruta desconocida"})
 
@@ -92,7 +93,11 @@ def validar_simulacro(c: dict) -> dict:
     """Solo pasan los campos conocidos, con rangos razonables. El sismo empieza 2 s después de enviarlo.
 
     Con {"repeticion": "10ago", "antes": s} se repite el 10 de agosto: el monitor salta a esa mañana `antes` segundos
-    antes de las 07:34 (10 a 180 s) y el sismo empieza entonces."""
+    antes de las 07:34 (10 a 180 s) y el sismo empieza entonces. Con {"abortar": true} se detiene lo que esté en curso."""
+    if c.get("abortar") is not None:
+        if c.get("abortar") is not True:
+            raise ValueError("abortar")
+        return {"id": f"abortar-{int(time.time())}", "abortar": True}
     if c.get("repeticion") is not None:
         if c.get("repeticion") != "10ago":
             raise ValueError("repeticion")

@@ -8,7 +8,7 @@ import { EstadoConexion } from "../components/ui";
 
 /** Pantalla para proyectar en la charla: QR grande para que el público abra la página y estado en vivo. */
 export default function Charla() {
-  const { alerta, simular, simulando, detenerSimulacion, alertasActivas, activarAlertas } = useSismo();
+  const { alerta, simular, simulando, simulacroPanel, detenerSimulacion, alertasActivas, activarAlertas } = useSismo();
   const url = typeof window !== "undefined" ? window.location.origin : "";
   const [qr, setQr] = useState("");
   useEffect(() => {
@@ -43,7 +43,7 @@ export default function Charla() {
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             {!alertasActivas && <button type="button" className="btn" onClick={activarAlertas}><Icon nombre="volumen" />Activar sonido aquí</button>}
-            {simulando ? (
+            {simulacroPanel ? null : simulando ? (
               <button type="button" className="btn-o" onClick={detenerSimulacion}><Icon nombre="pausa" className="h-4 w-4" />Detener simulación local</button>
             ) : (
               <button type="button" className="btn-o" onClick={() => simular()}><Icon nombre="sirena" />Simulación solo en esta pantalla</button>

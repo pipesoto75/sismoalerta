@@ -59,7 +59,10 @@ export interface MensajeSimulacro {
   }[];
 }
 
-export type Mensaje = Latido | MensajeSismo | MensajeEstaciones | MensajeSimulacro;
+/** El panel detiene el simulacro o la repetición en curso (y las simulaciones locales) en todos los teléfonos. */
+export interface MensajeAbortar { tipo: "abortar"; id: string }
+
+export type Mensaje = Latido | MensajeSismo | MensajeEstaciones | MensajeSimulacro | MensajeAbortar;
 
 export type FaseAlerta = "preliminar" | "confirmada" | "cancelada";
 

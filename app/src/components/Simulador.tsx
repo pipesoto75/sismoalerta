@@ -154,6 +154,7 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
               )}
             </div>
             {envio && <p className="mt-2 text-center text-[13px] text-hueso/65">{envio}</p>}
+            {s.simulacroPanel && !enviarATodos && <p className="mt-2 text-center text-[12.5px] text-magma">Hay un simulacro del panel en curso: puede ver las ondas, pero la alerta de este teléfono es la del panel.</p>}
             {!primera && <p className="mt-2 text-center text-[12.5px] text-hueso/50">Con estos datos no habría alerta: el sismo es muy débil o está lejos de las estaciones.</p>}
           </div>
   );

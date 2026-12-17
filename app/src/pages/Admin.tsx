@@ -101,6 +101,21 @@ export default function Admin() {
     return j.enviado ? `Repetición enviada. El sismo empieza en ${antes + 2} s.` : `No se pudo enviar: ${j.error ?? r.status}`;
   };
 
+  /** Detiene en todos los teléfonos el simulacro o la repetición en curso (y las simulaciones locales). */
+  const abortar = async () => {
+    setEnvio("Deteniendo…");
+    try {
+      const r = await fetch(`${api.replace(/\/$/, "")}/admin/simulacro`, {
+        method: "POST", headers: { "x-clave-admin": clave, "content-type": "application/json" },
+        body: JSON.stringify({ abortar: true }),
+      });
+      const j = await r.json();
+      setEnvio(j.enviado ? "Simulación detenida en todos los teléfonos." : `No se pudo detener: ${j.error ?? r.status}`);
+    } catch {
+      setEnvio("No se pudo detener.");
+    }
+  };
+
   const resumen = useMemo(() => {
     if (!datos) return null;
     const vivos = datos.conexiones.filter((c) => datos.ahora - c.visto < 150);
@@ -185,6 +200,9 @@ export default function Admin() {
         </div>
         <div className="flex flex-col items-end gap-2">
           <Repetir enviar={enviarRepeticion} grande />
+          <button type="button" className="btn-o border-magma/60 text-magma" onClick={abortar}>
+            <Icon nombre="pausa" className="h-4 w-4" />Detener simulación en todos
+          </button>
           <button type="button" className={confirmar ? "btn-o" : "btn-o"} onClick={enviarPrueba}>
             <Icon nombre="sirena" />{confirmar ? "¿Seguro? Toque otra vez" : "Alerta de prueba a todos"}
           </button>

@@ -10,6 +10,8 @@ api = boto3.client("apigatewaymanagementapi", endpoint_url=os.environ["ENDPOINT"
 def handler(event, context):
     # un sismo detectado (o de prueba) se difunde como "sismo"; un simulacro del panel, como "simulacro"
     tipo = "simulacro" if event.get("detail-type") == "Simulacro" else "sismo"
+    if tipo == "simulacro" and event["detail"].get("abortar") is True:
+        tipo = "abortar"                      # el panel detiene el simulacro en curso en todos los teléfonos
     msg = json.dumps({"tipo": tipo, "ruta": "respaldo", **event["detail"]}).encode()
     ids, kw = [], {"ProjectionExpression": "id"}
     while True:

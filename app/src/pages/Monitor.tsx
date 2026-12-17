@@ -35,7 +35,10 @@ export default function Monitor() {
     <MasIntensas mmi={vivo.mmi} pga={vivo.pga} onElegir={setSis} />
     <Registro />
     <div className="grid grid-cols-2 gap-2 p-4">
-      {s.simulando ? (
+      {s.simulacroPanel ? (<>
+        <p className="col-span-2 rounded-md border border-magma/40 bg-magma/10 px-3 py-2 text-[13.5px] text-hueso/80">Simulacro enviado desde el panel de la charla. Solo el panel lo puede detener.</p>
+        <button type="button" onClick={s.silenciar} className="btn-o col-span-2"><Icon nombre="volumen" className="h-4 w-4" />Silenciar la sirena</button>
+      </>) : s.simulando ? (
         <button type="button" onClick={s.detenerSimulacion} className="btn-o col-span-2"><Icon nombre="pausa" className="h-4 w-4" />{s.escenario?.repeticion ? "Detener la repetición" : "Detener simulación"}</button>
       ) : (<>
         <button type="button" onClick={() => { if (!s.alertasActivas) s.activarAlertas(); s.repetir(20); setHoja("baja"); }} className="btn-o col-span-2"><Icon nombre="historial" className="h-4 w-4" />Repetir el 10 de agosto aquí</button>
@@ -128,7 +131,9 @@ function Repeticion({ t }: { t: number }) {
           : !a ? <>El sismo ya empezó (t = <span className="dato">+{fmt(t, 0)} s</span>). Las ondas viajan hacia las estaciones; el detector todavía no decide.</>
           : <>{a.fase === "preliminar" ? "Alerta preliminar" : `Alerta confirmada · M ${a.magnitud ? fmt(a.magnitud) : "–"}`} con {a.nEstaciones} {a.nEstaciones === 1 ? "estación" : "estaciones"}, primera alerta {fmt(a.recibidaEn - (s.escenario?.origen ?? a.recibidaEn), 1)} s después del origen.</>}
       </p>
-      <button type="button" onClick={s.detenerSimulacion} className="mt-3 text-[13px] text-hueso/55 underline underline-offset-4 hover:text-hueso">Detener la repetición</button>
+      {s.simulacroPanel
+        ? <p className="mt-3 text-[13px] text-hueso/55">Solo el panel de la charla puede detenerla.</p>
+        : <button type="button" onClick={s.detenerSimulacion} className="mt-3 text-[13px] text-hueso/55 underline underline-offset-4 hover:text-hueso">Detener la repetición</button>}
     </div>
   );
 }

@@ -68,6 +68,11 @@ export function leerMensaje(texto: string): Mensaje | null {
     return { tipo: "estaciones", t: o.t, e };
   }
 
+  if (o.tipo === "abortar") {
+    if (typeof o.id !== "string" || o.id.length > 80) return null;
+    return { tipo: "abortar", id: o.id };
+  }
+
   if (o.tipo === "simulacro") {
     if (typeof o.id !== "string" || o.id.length > 80 || !num(o.origen) || !num(o.lat) || !num(o.lon) || !num(o.prof) || !num(o.mag)) return null;
     const repeticion = o.repeticion === "10ago" ? "10ago" as const : undefined;

@@ -82,7 +82,9 @@ def test_repeticion_del_10_de_agosto():
     d = admin.validar_simulacro({"repeticion": "10ago", "antes": 60})
     assert d["repeticion"] == "10ago" and d["versiones"] == [] and d["mag"] == 7.4 and d["id"].startswith("repeticion-")
     assert 61 < d["origen"] - t < 63
-    for malo in ({"repeticion": "otro"}, {"repeticion": "10ago", "antes": 5000}):
+    d = admin.validar_simulacro({"abortar": True, "lat": 999})
+    assert d["abortar"] is True and d["id"].startswith("abortar-") and set(d) == {"id", "abortar"}
+    for malo in ({"repeticion": "otro"}, {"repeticion": "10ago", "antes": 5000}, {"abortar": "sí"}):
         try:
             admin.validar_simulacro(malo); assert False
         except ValueError:

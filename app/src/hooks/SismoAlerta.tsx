@@ -107,10 +107,14 @@ interface Valor {
   activarAlertas: () => Promise<void>;
   desactivarAlertas: () => void;
   sonidoListo: boolean;
-  simular: (e?: Escenario & { versiones: VersionGrabada[] }, enSegundos?: number) => void;
-  repetir: (antes?: number) => void;
+  /** Simulación solo en este teléfono. Devuelve false (y no hace nada) si hay un simulacro del panel en curso. */
+  simular: (e?: Escenario & { versiones: VersionGrabada[] }, enSegundos?: number) => boolean;
+  repetir: (antes?: number) => boolean;
+  /** Detiene la simulación local. Un simulacro del panel solo lo detiene el panel (tiene prioridad). */
   detenerSimulacion: () => void;
   simulando: boolean;
+  /** Hay un simulacro o una repetición enviados desde el panel en curso: las simulaciones locales esperan. */
+  simulacroPanel: boolean;
   reconectar: () => void;
   segundosS: (a: Alerta, c?: Lugar) => number | null;
   minimizada: string | null;
@@ -153,6 +157,10 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
   const wsRef = useRef<WebSocket | null>(null);
   const ultimoLatido = useRef(0);
   const cancelarSim = useRef<(() => void) | null>(null);
+  /** El escenario en curso vino del panel (se consulta dentro de callbacks sin volver a crearlos). */
+  const delPanel = useRef(false);
+  /** Cuántas veces el panel ha abortado: una repetición que terminaba de cargar después de abortar no arranca. */
+  const abortes = useRef(0);
 
   const recibir = useCallback((m: MensajeSismo) =>
     despachar({ tipo: "version", m, ahora: reloj.current.ahora(), usuario: ubicacionRef.current }), []);
@@ -166,13 +174,27 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     detenerSirenaMp3();
     const msgs = mensajesSimulados(versiones, esc.origen, esc.id);
     setEscenario(esc);
+    delPanel.current = esc.fuente === "panel";
     setSimulando(true);
     minimizar(null);
     const cancelar = reproducir(msgs, () => reloj.current.ahora(), recibir);
     const finS = Math.max(...versiones.map((v) => v.t)) + 60;
-    const fin = setTimeout(() => { setSimulando(false); setEscenario(null); despachar({ tipo: "reiniciar" }); setIntensidades({}); }, Math.max(1000, (esc.origen + finS - reloj.current.ahora()) * 1000));
+    const fin = setTimeout(() => { delPanel.current = false; setSimulando(false); setEscenario(null); despachar({ tipo: "reiniciar" }); setIntensidades({}); }, Math.max(1000, (esc.origen + finS - reloj.current.ahora()) * 1000));
     cancelarSim.current = () => { cancelar(); clearTimeout(fin); };
   }, [recibir]);
+
+  /** Borra cualquier simulación en curso (del panel o local): ondas, alertas simuladas, intensidades y sirena. */
+  const terminar = useCallback(() => {
+    cancelarSim.current?.();
+    cancelarSim.current = null;
+    delPanel.current = false;
+    setSimulando(false);
+    setEscenario(null);
+    detenerSirenaMp3();
+    despachar({ tipo: "reiniciar" });
+    setIntensidades({});
+    minimizar(null);
+  }, []);
 
   // WebSocket con reconexión automática (espera creciente hasta 15 s)
   useEffect(() => {
@@ -199,9 +221,12 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
         } else if (m.tipo === "estaciones") {
           const t = Date.now() / 1000;
           setIntensidades(Object.fromEntries(Object.entries(m.e).map(([k, v]) => [k, { ...v, t }])));
+        } else if (m.tipo === "abortar") {
+          abortes.current++;
+          terminar();
         } else if (m.tipo === "simulacro" && m.repeticion) {
-          const id = m.id, origen = m.origen;
-          cargarRepeticion().then(() => programar({ id, origen, lat: EV10.lat, lon: EV10.lon, prof: EV10.prof_km, mag: EV10.magnitud,
+          const id = m.id, origen = m.origen, n = abortes.current;
+          cargarRepeticion().then(() => n === abortes.current && programar({ id, origen, lat: EV10.lat, lon: EV10.lon, prof: EV10.prof_km, mag: EV10.magnitud,
             nombre: "10 de agosto de 2026", fuente: "panel", repeticion: "10ago" }, diezago.versiones as VersionGrabada[])).catch(() => { /* sin datos */ });
         } else if (m.tipo === "simulacro") {
           programar({ id: m.id, origen: m.origen, lat: m.lat, lon: m.lon, prof: m.prof, mag: m.mag, nombre: m.nombre, fuente: "panel" }, m.versiones);
@@ -227,7 +252,7 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     };
     document.addEventListener("visibilitychange", alVolver);
     return () => { cerrado = true; clearTimeout(timer); clearInterval(vigilante); document.removeEventListener("visibilitychange", alVolver); ws?.close(); };
-  }, [recibir, programar, intento]);
+  }, [recibir, programar, terminar, intento]);
 
   const alerta = alertaPrincipal(s.e);
   const enMovimiento = (!!alerta && alerta.fase !== "cancelada") || !!escenario;
@@ -374,33 +399,33 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const detenerSimulacion = useCallback(() => {
-    cancelarSim.current?.();
-    cancelarSim.current = null;
-    setSimulando(false);
-    setEscenario(null);
-    detenerSirenaMp3();
-    despachar({ tipo: "reiniciar" });
-    setIntensidades({});
-  }, []);
+    if (delPanel.current) { detenerSirenaMp3(); return; }   // el simulacro del panel sigue: solo se calla la sirena
+    terminar();
+  }, [terminar]);
 
   /** Simulación SOLO en este teléfono: un escenario del simulador o, por defecto, el 10 de agosto. */
   const simular = useCallback((e?: Escenario & { versiones: VersionGrabada[] }, enSegundos?: number) => {
+    if (delPanel.current) return false;          // el simulacro del panel tiene prioridad
     const vs = e?.versiones ?? (diezago.versiones as VersionGrabada[]);
-    if (!vs.length) return;
+    if (!vs.length) return false;
     // por defecto el sismo "ocurre" para que la primera alerta salga 1 s después del toque; con `enSegundos`, el
     // origen queda en ese futuro (el simulador anima las ondas desde ese instante y la alerta sale cuando toca)
     const origen = enSegundos !== undefined ? reloj.current.ahora() + enSegundos : reloj.current.ahora() - vs[0].t + 1;
     const base = e ?? { lat: EV10.lat, lon: EV10.lon, prof: EV10.prof_km, mag: EV10.magnitud, nombre: "10 de agosto de 2026" };
     programar({ ...base, id: `prueba-${Math.round(origen)}`, origen, fuente: "local" }, vs);
+    return true;
   }, [programar]);
 
   /** Repite el 10 de agosto SOLO en este teléfono, empezando `antes` segundos antes de las 07:34. */
   const repetir = useCallback((antes = 30) => {
+    if (delPanel.current) return false;
     cargarRepeticion().then(() => {
+      if (delPanel.current) return;          // llegó un simulacro del panel mientras cargaban los datos
       const origen = reloj.current.ahora() + antes;
       programar({ id: `repeticion-local-${Math.round(origen)}`, origen, lat: EV10.lat, lon: EV10.lon, prof: EV10.prof_km, mag: EV10.magnitud,
         nombre: "10 de agosto de 2026", fuente: "local", repeticion: "10ago" }, diezago.versiones as VersionGrabada[]);
     }).catch(() => { /* sin datos */ });
+    return true;
   }, [programar]);
 
   const silenciar = useCallback(() => detenerSirenaMp3(), []);
@@ -408,6 +433,7 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
   const valor: Valor = useMemo(() => ({
     conexion, estaciones, modo, latenciaDatos, intensidades, ahora, alerta, escenario, prefs, cambiarPrefs, alertasActivas, pantallaEncendida,
     activarAlertas, desactivarAlertas, sonidoListo, simular, repetir, detenerSimulacion, simulando, minimizada, minimizar, silenciar,
+    simulacroPanel: escenario?.fuente === "panel",
     desfaseReloj: reloj.current.desfase,
     sincronizado: reloj.current.sincronizado,
     registro: Object.values(s.registro).sort((a, b) => b.recibidaEn - a.recibidaEn),

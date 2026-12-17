@@ -202,6 +202,8 @@ describe("repetición del 10 de agosto", () => {
     expect(leerMensaje(JSON.stringify({ ...base, repeticion: "10ago" }))).toMatchObject({ tipo: "simulacro", repeticion: "10ago" });
     expect(leerMensaje(JSON.stringify({ ...base, repeticion: "otro" }))).toBeNull();
     expect(leerMensaje(JSON.stringify(base))).toBeNull();
+    expect(leerMensaje(JSON.stringify({ tipo: "abortar", id: "abortar-1" }))).toEqual({ tipo: "abortar", id: "abortar-1" });
+    expect(leerMensaje(JSON.stringify({ tipo: "abortar" }))).toBeNull();
   });
   it("las estaciones están en calma antes del origen y se encienden cerca del epicentro después", async () => {
     const { registrosEn } = await import("./repeticion");

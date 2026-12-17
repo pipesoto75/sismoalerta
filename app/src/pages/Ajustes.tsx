@@ -98,7 +98,9 @@ export default function Ajustes() {
           <h2 className="text-[22px]">4. Pruebe que todo suena</h2>
           <p className="muted mt-1 text-[15px]">Simula en este teléfono la alerta del 10 de agosto. Nadie más la recibe.</p>
           <div className="mt-4 flex flex-wrap gap-3">
-            {s.simulando ? (
+            {s.simulacroPanel ? (
+              <p className="text-[14px] text-hueso/70">Hay un simulacro del panel en curso; pruebe cuando termine.</p>
+            ) : s.simulando ? (
               <button type="button" className="btn-o" onClick={s.detenerSimulacion}><Icon nombre="pausa" className="h-4 w-4" />Detener simulación</button>
             ) : (
               <button type="button" className="btn" onClick={() => { if (!s.alertasActivas) s.activarAlertas(); s.simular(); }}><Icon nombre="sirena" />Probar alerta</button>
