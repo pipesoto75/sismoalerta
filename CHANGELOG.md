@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Catálogo del SGC leído desde el navegador (16 de diciembre, noche)
+
+- Desde AWS el SGC responde 403 a sus feeds (bloquea servidores en la nube) y 404 al FDSN de eventos. Ahora la pestaña «Sismos» pide las feeds directamente desde el navegador de cada persona (como la página del SGC); si no puede, usa la API propia (que cae al USGS).
+- `src/lib/catalogoSgc.ts` con su prueba; política de privacidad versión 3 (el navegador contacta al SGC; no se envía la ubicación).
+- Primera prueba en vivo: 43 estaciones públicas en la región (39 por EarthScope, que son las que lee la ingesta).
+
 ## Catálogo con las feeds del SGC y más estaciones en vivo (16 de diciembre, noche)
 
 - La Lambda `sismos` usa primero las feeds GeoJSON públicas del SGC (`archive.sgc.gov.co/feed/v1.0.1/summary/five_days_all.json` y `thirty_days_important.json`), las mismas de su página de sismos. Ojo: el SGC escribe las coordenadas como [lat, lon, prof]; se detecta el orden por los rangos. Después prueba el FDSN del SGC y, al final, el USGS.

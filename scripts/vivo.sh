@@ -5,6 +5,7 @@
 #   bash scripts/vivo.sh estado
 # Costo aproximado encendido: detector (1 vCPU, 2 GB) ≈ 1,2 USD/día + ingesta (0,25 vCPU) ≈ 0,3 USD/día.
 set -euo pipefail
+export AWS_PAGER=""
 : "${AWS_PROFILE:=sismoalerta}"; : "${AWS_REGION:=us-east-2}"; export AWS_PROFILE AWS_REGION
 servicio() { aws ecs update-service --cluster sismoalerta --service "$1" --desired-count "$2" --query 'service.[serviceName,desiredCount]' --output text; }
 case "${1:-estado}" in

@@ -229,3 +229,18 @@ describe("simulador: lugares y coordenadas", () => {
     expect(leerCoordenada("abc", "lon")).toBeNull();
   });
 });
+
+describe("catálogo del SGC leído desde el navegador", () => {
+  it("entiende las coordenadas [lat, lon, prof] del SGC y descarta lo raro", async () => {
+    const { leerFeature } = await import("./catalogoSgc");
+    const a = leerFeature({ id: "SGC2026a", geometry: { coordinates: [4.4185, -76.7934, 36] },
+      properties: { mag: 2.5, magType: "M", place: "Istmina, Chocó, Colombia", utcTime: "2026-08-15 10:08", status: "automatic",
+        closerTowns: "Sipí (Chocó) 31 km", felt: 2, beachBall: "https://xylon.sgc.gov.co/x.png" } })!;
+    expect([a.lat, a.lon, a.prof, a.sentido, a.t]).toEqual([4.418, -76.793, 36, 2, Date.UTC(2026, 7, 15, 10, 8) / 1000]);
+    expect(a.mecanismo).toBe("https://xylon.sgc.gov.co/x.png");
+    const b = leerFeature({ id: "b", geometry: { coordinates: [-74.98, 3.76, 3] }, properties: { mag: 1, utcTime: "2026-08-15 09:22:10", beachBall: "https://otro.com/x.png" } })!;
+    expect([b.lat, b.lon, b.mecanismo]).toEqual([3.76, -74.98, undefined]);
+    expect(leerFeature({ geometry: { coordinates: [4, -75] }, properties: { mag: 3, utcTime: "ayer" } })).toBeNull();
+    expect(leerFeature(null)).toBeNull();
+  });
+});

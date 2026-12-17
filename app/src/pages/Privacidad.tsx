@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Aparecer } from "../components/ui";
 
-const ACTUALIZADA = "16 de diciembre de 2026 (versión 2)";
+const ACTUALIZADA = "16 de diciembre de 2026 (versión 3)";
 
 function Bloque({ n, titulo, children }: { n: string; titulo: string; children: ReactNode }) {
   return (
@@ -94,6 +94,11 @@ export default function Privacidad() {
           <p>
             En Amazon Web Services, región us-east-2 (Ohio, Estados Unidos), cifrados en reposo y en tránsito (HTTPS y WSS).
             Al usar la página acepta esta transferencia internacional, necesaria para que el sistema funcione.
+          </p>
+          <p>
+            La pestaña «Sismos» pide la lista de sismos directamente al Servicio Geológico Colombiano (archive.sgc.gov.co y,
+            para el mecanismo focal, xylon.sgc.gov.co), como lo hace su propia página. Esos servidores ven la dirección IP de
+            su conexión, igual que cuando usted visita sgc.gov.co; SismoAlerta no les envía su ubicación ni ningún otro dato.
           </p>
         </Bloque>
 

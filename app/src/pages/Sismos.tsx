@@ -6,6 +6,7 @@ import { Hoja, useEsMovil, type Posicion as PosHoja } from "../components/Hoja";
 import { Icon } from "../components/Icon";
 import { fmt } from "../components/ui";
 import { distanciaGrados, KM_POR_GRADO } from "../lib/tiempos";
+import { catalogoSgc, type SismoCatalogo } from "../lib/catalogoSgc";
 import { geoContains } from "d3-geo";
 import type { Feature } from "geojson";
 import paises from "../data/paises.json";
@@ -14,11 +15,7 @@ const COLOMBIA = (paises as unknown as { features: Feature[] }).features.find((f
 /** En Colombia (o frente a sus costas: el catálogo lo nombra con un municipio colombiano). */
 const enColombia = (q: { lat: number; lon: number; lugar: string }) => /colombia/i.test(q.lugar) || geoContains(COLOMBIA, [q.lon, q.lat]);
 
-interface Sismo {
-  id: string; t: number; lat: number; lon: number; prof: number; mag: number; tipoMag: string; lugar: string;
-  // solo con la feed del SGC
-  municipios?: string; estado?: string; sentido?: number; pgaMax?: number; mecanismo?: string;
-}
+type Sismo = SismoCatalogo;
 interface Catalogo { fuente: string; actualizado: number; dias: number; mmin: number; sismos: Sismo[] }
 
 // el SGC publica todos los sismos de los últimos 5 días y los destacados de los últimos 30
@@ -48,13 +45,25 @@ export default function Sismos() {
   const [soloColombia, setSoloColombia] = useState(true);
 
   useEffect(() => {
-    if (!URL_API) { setError("Esta copia de la app no tiene configurada la API."); return; }
     let vivo = true;
     const clave = `sismoalerta.catalogo.${dias}.${mmin}`;
     try { const c = JSON.parse(localStorage.getItem(clave) ?? "null"); if (c?.sismos) setCat(c); } catch { /* nada guardado */ }
     const traer = async () => {
       setCargando(true);
+      // 1) directo del SGC desde este navegador (desde la nube el SGC responde 403)
       try {
+        const ctl = new AbortController();
+        const plazo = setTimeout(() => ctl.abort(), 9000);
+        const sismos = await catalogoSgc(dias, mmin, ctl.signal).finally(() => clearTimeout(plazo));
+        if (!vivo) return;
+        const d: Catalogo = { fuente: "Servicio Geológico Colombiano", actualizado: Date.now() / 1000, dias, mmin, sismos };
+        setCat(d); setError(null); setCargando(false);
+        try { localStorage.setItem(clave, JSON.stringify(d)); } catch { /* lleno o privado */ }
+        return;
+      } catch { /* sigue con la API propia */ }
+      // 2) la API de SismoAlerta (prueba el SGC y, si no, el USGS)
+      try {
+        if (!URL_API) throw new Error("sin API");
         const r = await fetch(`${URL_API.replace(/\/$/, "")}/sismos?dias=${dias}&mmin=${mmin}`);
         if (!r.ok) throw new Error(String(r.status));
         const d = (await r.json()) as Catalogo;
