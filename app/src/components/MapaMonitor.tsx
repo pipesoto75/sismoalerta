@@ -328,8 +328,12 @@ export function MapaMonitor({
         const [x, y] = pantalla(fichaEst);
         const dist = usuario ? distanciaGrados(usuario.lat, usuario.lon, fichaEst.lat, fichaEst.lon) * KM_POR_GRADO : null;
         return (
-          <div className="absolute z-20 w-60 rounded-md border border-borde bg-noche/95 p-3 text-[13px] shadow-lg"
-            style={{ left: Math.max(8, Math.min(x + 14, tam.w - 250)), top: Math.max(8, Math.min(y - 20, tam.h - 220)) }}>
+          <div className="absolute z-30 max-h-[calc(100%-16px)] overflow-y-auto rounded-md border border-borde bg-noche/95 p-3 text-[13px] shadow-lg sm:w-60"
+            style={tam.w < 640
+              // celular: la ficha va abajo, a todo lo ancho y justo encima de la hoja, para que el botón del sismograma
+              // nunca quede tapado ni fuera de la pantalla
+              ? { left: 8, right: 8, bottom: margenInferior + 8 }
+              : { left: Math.max(8, Math.min(x + 14, tam.w - 250)), top: Math.max(8, Math.min(y - 20, tam.h - margenInferior - 280)) }}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="font-mono text-[14px] font-medium">{fichaEst.id}</p>
