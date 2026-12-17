@@ -104,29 +104,35 @@ def desde_feed_sgc(inicio, mmin):
     else:
         url_ec2 = EC2_5D
 
+    respondio, errores = False, []          # True si alguna fuente del SGC entregó un JSON válido (aunque sin sismos)
+
     # 1) Leer desde la EC2 (ya descargó el feed del SGC simulando navegador)
     try:
         datos = json.loads(_bajar(url_ec2, {}, segundos=6))
+        respondio = True
         for f in datos.get("features", []):
             s = feature_sgc(f)
             if s and s["t"] >= t0 and s["mag"] >= mmin:
                 vistos[s["id"]] = s
         if vistos:
             return list(vistos.values())
-    except Exception:
-        pass
+    except Exception as e:
+        errores.append(f"EC2: {type(e).__name__}")
 
     # 2) Respaldo directo a archive.sgc.gov.co
     archivos = ["five_days_all.json"] + (["thirty_days_important.json"] if time.time() - t0 > 5 * 86400 else [])
     for a in archivos:
         try:
             datos = json.loads(_bajar(FEED + a, {}, segundos=8))
+            respondio = True
             for f in datos.get("features", []):
                 s = feature_sgc(f)
                 if s and s["t"] >= t0 and s["mag"] >= mmin:
                     vistos[s["id"]] = s
-        except Exception:
-            continue
+        except Exception as e:
+            errores.append(f"{a}: {type(e).__name__}")
+    if not respondio:                        # nada respondió: que la Lambda pase al EMSC y luego al USGS
+        raise RuntimeError("feed del SGC sin respuesta (" + "; ".join(errores) + ")")
     return list(vistos.values())
 
 

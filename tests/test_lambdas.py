@@ -104,13 +104,13 @@ def test_catalogo_lee_el_formato_del_sgc_y_cae_al_usgs(monkeypatch):
     monkeypatch.setattr(sis, "_bajar", solo_fdsn)
     r = sis.handler({"queryStringParameters": {"dias": "500", "mmin": "-3"}}, None)
     d = _j.loads(r["body"])
-    assert r["statusCode"] == 200 and d["fuente"] == "Servicio Geológico Colombiano (FDSN)" and d["dias"] == 31 and d["mmin"] == 0
+    assert r["statusCode"] == 200 and d["fuente"] == "Servicio Geológico Colombiano (FDSN)" and d["dias"] == 5 and d["mmin"] == 0   # M<4: máximo 5 días
     assert d["sismos"] == [{"id": "SGC2026pqrs", "t": 1786365268.5, "lat": 4.86, "lon": -76.25, "prof": 116.0, "mag": 7.4,
                             "tipoMag": "Mw", "lugar": "San José del Palmar - Chocó, Colombia"}]
 
     sis.CACHE.clear()
     def bajar(url, p, segundos=6):
-        if "sgc" in url or "seismicportal" in url:
+        if "sgc" in url or "seismicportal" in url or url in (sis.EC2_5D, sis.EC2_30D):
             raise TimeoutError
         return _j.dumps({"features": [{"id": "us1", "properties": {"time": 1786365268500, "mag": 7.4, "magType": "mww", "place": "Colombia"},
                                         "geometry": {"coordinates": [-76.26, 4.86, 116.0]}}]})
