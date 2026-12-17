@@ -21,6 +21,8 @@ interface Catalogo { fuente: string; actualizado: number; dias: number; mmin: nu
 // el SGC publica todos los sismos de los últimos 5 días y los destacados de los últimos 30
 const PERIODOS = [{ dias: 1, txt: "24 h" }, { dias: 5, txt: "5 días" }, { dias: 30, txt: "30 días" }];
 const MAGS = [2, 3, 4, 5];
+/** El SGC publica todos los sismos de los últimos 5 días, pero para 30 días solo los destacados (M 4 o más). */
+const MAG_30_DIAS = 4;
 const FECHA = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Bogota" });
 
 function hace(seg: number) {
@@ -98,14 +100,18 @@ export default function Sismos() {
   const filtros = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <div className="flex overflow-hidden rounded-md border border-borde" role="group" aria-label="Periodo">
-        {PERIODOS.map((p) => (
-          <button key={p.dias} type="button" onClick={() => setDias(p.dias)} aria-pressed={dias === p.dias}
-            className={`min-h-[36px] px-3 text-[13.5px] ${dias === p.dias ? "bg-hueso text-noche" : "text-hueso/65"}`}>{p.txt}</button>
-        ))}
+        {PERIODOS.map((p) => {
+          const bloqueado = p.dias > 5 && mmin < MAG_30_DIAS;
+          return (
+            <button key={p.dias} type="button" onClick={() => setDias(p.dias)} aria-pressed={dias === p.dias} disabled={bloqueado}
+              title={bloqueado ? `30 días solo para M ${MAG_30_DIAS}+` : undefined}
+              className={`min-h-[36px] px-3 text-[13.5px] ${dias === p.dias ? "bg-hueso text-noche" : bloqueado ? "cursor-not-allowed text-hueso/25" : "text-hueso/65"}`}>{p.txt}</button>
+          );
+        })}
       </div>
       <div className="flex overflow-hidden rounded-md border border-borde" role="group" aria-label="Magnitud mínima">
         {MAGS.map((m) => (
-          <button key={m} type="button" onClick={() => setMmin(m)} aria-pressed={mmin === m}
+          <button key={m} type="button" onClick={() => { setMmin(m); if (m < MAG_30_DIAS && dias > 5) setDias(5); }} aria-pressed={mmin === m}
             className={`min-h-[36px] px-2.5 font-mono text-[13px] ${mmin === m ? "bg-hueso text-noche" : "text-hueso/65"}`}>M{m}+</button>
         ))}
       </div>

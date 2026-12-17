@@ -3,23 +3,23 @@
 Fuentes, en orden:
   1. Las «feeds» GeoJSON públicas del Servicio Geológico Colombiano (las mismas que usa su página de sismos):
      archive.sgc.gov.co/feed/v1.0.1/summary/five_days_all.json (todos, 5 días) y thirty_days_important.json
-     (destacados, 30 días). Traen además municipios cercanos, estado (automático/revisado), reportes de «lo sentí»,
-     PGA máximo y el mecanismo focal cuando existe.
+     (destacados, 30 días). Se descargan desde la EC2 (simulando navegador cada 30 s) y se sirven por HTTP interno.
   2. El servicio FDSN de eventos del SGC (sismo.sgc.gov.co:8080).
-  3. El EMSC (Centro Sismológico Euromediterráneo, seismicportal.eu), que recibe sismos del SGC y de otras agencias
-     de la región y lista sismos más pequeños que el USGS.
-  4. El catálogo del USGS para la misma región. La respuesta dice siempre qué fuente se usó («fuente»).
-La respuesta se guarda 60 s en la memoria de la Lambda para no cargar los servidores del SGC.
+  3. El EMSC (Centro Sismológico Euromediterráneo, seismicportal.eu).
+  4. El catálogo del USGS para la misma región.
+La respuesta se guarda 60 s en la memoria de la Lambda.
 
-Parámetros: dias (1–31, por defecto 7), mmin (0–9, por defecto 2.0) y fuente («auto», el orden de arriba; «usgs» o
-«emsc» para pedir solo ese catálogo).
+Regla: 30 días solo para M4+ (si piden M2/M3 con más de 5 días, se fuerza a 5 días).
+Parámetros: dias (1–31), mmin (0–9) y fuente («auto», «usgs» o «emsc»).
 """
-import json, time, urllib.parse, urllib.request
+import json, os, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 
 CAJA = {"minlatitude": -5, "maxlatitude": 14, "minlongitude": -82, "maxlongitude": -66}
 SGC = "http://sismo.sgc.gov.co:8080/fdsnws/event/1/query"
 FEED = "https://archive.sgc.gov.co/feed/v1.0.1/summary/"
+EC2_5D = os.environ.get("EC2_URL", "http://172.31.46.93:8080/sismos.json")
+EC2_30D = os.environ.get("EC2_URL_30D", "http://172.31.46.93:8080/sismos_30d.json")
 EMSC = "https://www.seismicportal.eu/fdsnws/event/1/query"
 USGS = "https://earthquake.usgs.gov/fdsnws/event/1/query"
 CACHE: dict[tuple, tuple[float, dict]] = {}
@@ -71,8 +71,7 @@ def _texto(v, n):
 
 
 def feature_sgc(f):
-    """Un sismo de la feed del SGC. OJO: el SGC escribe las coordenadas como [lat, lon, prof] (al revés de GeoJSON);
-    se detecta por los rangos para no depender de eso."""
+    """Un sismo de la feed del SGC. OJO: el SGC escribe las coordenadas como [lat, lon, prof] (al revés de GeoJSON)."""
     p, g = f.get("properties") or {}, (f.get("geometry") or {}).get("coordinates") or []
     if len(g) < 2 or p.get("mag") is None:
         return None
@@ -97,13 +96,37 @@ def feature_sgc(f):
 
 def desde_feed_sgc(inicio, mmin):
     t0 = datetime.strptime(inicio, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
-    archivos = ["five_days_all.json"] + (["thirty_days_important.json"] if time.time() - t0 > 5 * 86400 else [])
     vistos = {}
-    for a in archivos:
-        for f in json.loads(_bajar(FEED + a, {}, segundos=8)).get("features", []):
+
+    # Elegir el archivo de la EC2 según los días pedidos
+    if time.time() - t0 > 5 * 86400:
+        url_ec2 = EC2_30D
+    else:
+        url_ec2 = EC2_5D
+
+    # 1) Leer desde la EC2 (ya descargó el feed del SGC simulando navegador)
+    try:
+        datos = json.loads(_bajar(url_ec2, {}, segundos=6))
+        for f in datos.get("features", []):
             s = feature_sgc(f)
             if s and s["t"] >= t0 and s["mag"] >= mmin:
                 vistos[s["id"]] = s
+        if vistos:
+            return list(vistos.values())
+    except Exception:
+        pass
+
+    # 2) Respaldo directo a archive.sgc.gov.co
+    archivos = ["five_days_all.json"] + (["thirty_days_important.json"] if time.time() - t0 > 5 * 86400 else [])
+    for a in archivos:
+        try:
+            datos = json.loads(_bajar(FEED + a, {}, segundos=8))
+            for f in datos.get("features", []):
+                s = feature_sgc(f)
+                if s and s["t"] >= t0 and s["mag"] >= mmin:
+                    vistos[s["id"]] = s
+        except Exception:
+            continue
     return list(vistos.values())
 
 
@@ -130,7 +153,6 @@ def desde_sgc(inicio, mmin):
 
 
 def _region(v):
-    """«NORTHERN COLOMBIA» → «Northern Colombia» (el EMSC escribe las regiones Flinn-Engdahl en mayúsculas)."""
     return " ".join(w if w.isdigit() else w.capitalize() for w in str(v or "").split())[:80]
 
 
@@ -150,7 +172,7 @@ def desde_emsc(inicio, mmin):
              "lon": round(float(lon), 3), "prof": round(abs(float(prof or 0)), 1), "mag": round(float(p["mag"]), 1),
              "tipoMag": str(p.get("magtype") or "")[:6], "lugar": _region(p.get("flynn_region"))}
         if p.get("auth"):
-            s["agencia"] = str(p["auth"]).strip()[:12]   # quién calculó el sismo («SGC» cuando lo envió el SGC)
+            s["agencia"] = str(p["auth"]).strip()[:12]
         out.append(s)
     return out
 
@@ -172,6 +194,11 @@ def handler(event, context):
     q = event.get("queryStringParameters") or {}
     dias = int(_num(q.get("dias"), 1, 31, 7))
     mmin = round(_num(q.get("mmin"), 0, 9, 2.0), 1)
+
+    # Regla: 30 días solo para M4+
+    if mmin < 4.0 and dias > 5:
+        dias = 5
+
     fuente = q.get("fuente") if q.get("fuente") in ("auto", "usgs", "emsc") else "auto"
     clave = (dias, mmin, fuente)
     ahora = time.time()
@@ -190,9 +217,9 @@ def handler(event, context):
                 cuerpo = {"fuente": nombre, "actualizado": round(ahora), "dias": dias, "mmin": mmin,
                           "sismos": sorted(sismos, key=lambda s: -s["t"])[:1000]}
                 if errores:
-                    cuerpo["aviso"] = errores      # por qué no respondió el SGC (para diagnosticar)
+                    cuerpo["aviso"] = errores
                 break
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 errores.append(f"{nombre.split(' (')[0]}: {type(e).__name__} {str(e)[:120]}")
         if cuerpo is None:
             return {"statusCode": 502, "headers": {"content-type": "application/json"},
