@@ -89,3 +89,35 @@ def test_notificar_una_vez_por_sismo_y_borrar_vencidas(monkeypatch):
     assert enviados[-1][1].startswith("Simulacro: repetición")
     n.handler({"detail-type": "Simulacro", "detail": {"id": "abortar-1", "abortar": True}}, None)
     assert enviados[-1][1] == "Simulacro detenido"
+
+
+@mock_aws
+def test_vigia_avisa_sismos_nuevos_del_sgc_segun_umbral(monkeypatch):
+    import time as _t
+    _entorno()
+    s = importlib.reload(importlib.import_module("suscripcion"))
+    assert s.handler({"body": json.dumps({**SUS, "sgc": 9})}, None)["statusCode"] == 400
+    s.handler({"body": json.dumps({**SUS, "sgc": 3})}, None)
+    s.handler({"body": json.dumps({**SUS, "endpoint": "https://fcm.googleapis.com/fcm/send/m5", "sgc": 5})}, None)
+    s.handler({"body": json.dumps({**SUS, "endpoint": "https://fcm.googleapis.com/fcm/send/nada", "sgc": 0})}, None)
+    importlib.reload(importlib.import_module("notificar"))
+    v = importlib.reload(importlib.import_module("vigia_sgc"))
+    ahora = _t.time()
+    cat = {"fuente": "Servicio Geológico Colombiano", "sismos": [
+        {"id": "viejo", "t": ahora - 7200, "lat": 4.8, "lon": -75.7, "prof": 10, "mag": 4.0, "lugar": "Pereira - Risaralda, Colombia"}]}
+    monkeypatch.setattr(v, "leer_catalogo", lambda: cat)
+    enviados = []
+    monkeypatch.setattr(v.webpush, "enviar", lambda sus, m, k, c, ttl=120, tema="": enviados.append((sus["endpoint"], m)) or 201)
+    assert v.handler({}, None)["nuevos"] == 0                    # primera vez: solo marca
+    cat["sismos"] += [
+        {"id": "n1", "t": ahora - 60, "lat": 3.7, "lon": -75.5, "prof": 13.2, "mag": 3.4, "lugar": "Chaparral - Tolima, Colombia"},
+        {"id": "lejos", "t": ahora - 60, "lat": 35.0, "lon": 104.0, "prof": 10, "mag": 5.4, "lugar": "Dingxi, China"}]
+    r = v.handler({}, None)
+    assert r == {"nuevos": 1, "enviados": 1}
+    ep, m = enviados[0]
+    assert ep.endswith("abc123") and m["titulo"] == "Sismo M 3,4 · Chaparral - Tolima, Colombia" and m["lat"] == 3.7
+    assert m["cuerpo"].startswith("13 km de profundidad") and m["url"] == "/sismos?id=n1"
+    assert v.handler({}, None)["nuevos"] == 0                    # no se repite
+    cat["fuente"] = "EMSC (respaldo)"
+    cat["sismos"].append({"id": "n2", "t": ahora, "lat": 4, "lon": -75, "prof": 5, "mag": 6, "lugar": "x"})
+    assert v.handler({}, None)["nuevos"] == 0                    # sin datos del SGC no se avisa

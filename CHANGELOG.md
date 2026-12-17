@@ -9,8 +9,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
   vibración aunque SismoAlerta esté cerrada (Web Push con VAPID). Backend: tabla `sismoalerta-suscripciones`,
   `POST /suscripcion` y la Lambda `Notificar`, que cifra cada aviso (RFC 8291, verificado con el vector del RFC) con una
   capa de `cryptography` para ARM64. Una notificación por sismo, no por cada versión de la alerta.
+- **Avisos de sismos nuevos del SGC.** Un vigía (Lambda cada minuto) revisa el catálogo y notifica cada sismo nuevo en
+  Colombia y alrededores con lugar, magnitud, profundidad y hora; la distancia a la persona la calcula su teléfono
+  (su ubicación no sale de él). Cada quien elige en Ajustes desde qué magnitud (M 3+, M 4+, M 5+ o ninguno). Tocar el
+  aviso abre ese sismo en la pestaña «Sismos».
 - **La sirena ya no aparece como música.** Se reproduce con Web Audio en vez de un reproductor, así el teléfono no
   muestra controles multimedia en la barra de notificaciones. Si la app pasa a segundo plano, sigue sonando.
+- **Carga del auditorio:** las reconexiones y los reintentos esperan un tiempo al azar, para que 100 teléfonos no
+  golpeen la API en el mismo segundo (las cuentas nuevas de AWS tienen 10 ejecuciones simultáneas de Lambda).
 - **Interacciones:** fundido cruzado entre páginas y pestañas, la magnitud y el lugar de un sismo «viajan» de la lista
   a la ficha (elemento compartido), las estaciones cercanas al mouse crecen en el mapa (lupa) y, al pasar por una fila,
   las demás se desenfocan. Todo respeta «reducir movimiento».

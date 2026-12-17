@@ -31,6 +31,36 @@ export async function estadoNotificaciones(): Promise<EstadoNotif> {
   return sus && Notification.permission === "granted" ? "activas" : "inactivas";
 }
 
+/** Magnitud mínima de los avisos de sismos del catálogo del SGC (0 = ninguno). Se guarda en el teléfono. */
+export function umbralSgc(): number {
+  try { const v = Number(localStorage.getItem("sismoalerta.avisosSgc") ?? "3"); return [0, 3, 4, 5].includes(v) ? v : 3; } catch { return 3; }
+}
+
+/** Cambia el umbral y lo informa a la API (si las notificaciones están activas). */
+export async function cambiarUmbralSgc(v: number) {
+  try { localStorage.setItem("sismoalerta.avisosSgc", String(v)); } catch { /* modo privado */ }
+  const reg = await navigator.serviceWorker?.getRegistration();
+  const sus = await reg?.pushManager.getSubscription();
+  if (sus) await enviarSuscripcion(sus);
+}
+
+function enviarSuscripcion(sus: PushSubscription) {
+  return fetch(`${API}/suscripcion`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...sus.toJSON(), sgc: umbralSgc() }) });
+}
+
+/**
+ * Guarda en el teléfono (no se envía a ningún lado) el punto desde el que se mide la distancia en los avisos de sismos:
+ * la ubicación aproximada de la persona o su ciudad.
+ */
+export async function guardarPuntoParaAvisos(p: { lat: number; lon: number; nombre: string } | null) {
+  try {
+    const c = await caches.open("sismoalerta-avisos");
+    if (p) await c.put("/__punto", new Response(JSON.stringify(p), { headers: { "content-type": "application/json" } }));
+    else await c.delete("/__punto");
+  } catch { /* sin Cache Storage: el aviso sale sin distancia */ }
+}
+
 function claveBytes(b64: string) {
   const s = atob((b64 + "=".repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
@@ -45,7 +75,7 @@ export async function activarNotificaciones(): Promise<EstadoNotif> {
   await navigator.serviceWorker.ready;
   let sus = await reg.pushManager.getSubscription();
   sus ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: claveBytes(VAPID) });
-  const r = await fetch(`${API}/suscripcion`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(sus.toJSON()) });
+  const r = await enviarSuscripcion(sus);
   if (!r.ok) throw new Error(`suscripción ${r.status}`);
   try { localStorage.setItem("sismoalerta.notif", "1"); } catch { /* modo privado */ }
   return "activas";
@@ -69,6 +99,6 @@ export async function renovarSuscripcion() {
     const reg = await navigator.serviceWorker.ready;
     let sus = await reg.pushManager.getSubscription();
     sus ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: claveBytes(VAPID) });
-    await fetch(`${API}/suscripcion`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(sus.toJSON()) });
+    await enviarSuscripcion(sus);
   } catch { /* se reintenta en la próxima visita */ }
 }

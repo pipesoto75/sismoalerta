@@ -4,8 +4,35 @@ Va después de la ruta /onda (scripts/aplicar_onda.py) y necesita la capa que ar
 """
 p = "infra/sismoalerta_stack.py"
 s = open(p, encoding="utf-8").read()
+VIGIA = '''
+# vigía del catálogo: cada minuto revisa los sismos nuevos del SGC y avisa según el umbral de cada teléfono
+vigia = fn("VigiaSgc", "vigia_sgc", {"SUSCRIPCIONES": suscripciones.table_name, "PARAM_VAPID": "/sismoalerta/vapid_privada",
+                                     "API_URL": api.url or ""}, segundos=60)
+vigia.add_layers(capa_push)
+suscripciones.grant_read_write_data(vigia)
+vigia.add_to_role_policy(iam.PolicyStatement(actions=["ssm:GetParameter"], resources=[
+    f"arn:aws:ssm:{self.region}:{self.account}:parameter/sismoalerta/vapid_privada"]))
+events.Rule(self, "ReglaVigiaSgc", schedule=events.Schedule.rate(Duration.minutes(1)),
+            targets=[targets.LambdaFunction(vigia, retry_attempts=0)])'''
+
+
+def agregar_vigia(texto: str) -> str:
+    if '"VigiaSgc"' in texto:
+        print("El vigía del catálogo ya estaba en el stack.")
+        return texto
+    ls = texto.splitlines()
+    j = next(n for n, l in enumerate(ls) if "targets.LambdaFunction(notificar" in l)
+    sg2 = ls[j][: len(ls[j]) - len(ls[j].lstrip())]
+    sg2 = sg2[:-12] if len(sg2) >= 12 else sg2      # la línea es continuación: volver a la sangría del bloque
+    sangria = next(l[: len(l) - len(l.lstrip())] for l in ls if l.lstrip().startswith("notificar = fn("))
+    ls[j + 1:j + 1] = [(sangria + l) if l else l for l in VIGIA.splitlines()]
+    print("Vigía del catálogo agregado al stack.")
+    return "\n".join(ls) + ("\n" if texto.endswith("\n") else "")
+
+
 if '"Suscripciones"' in s:
     print("Las notificaciones ya estaban en el stack.")
+    open(p, "w", encoding="utf-8").write(agregar_vigia(s))
     raise SystemExit
 lineas = s.splitlines()
 i = next((n for n, l in enumerate(lineas) if 'path="/onda"' in l), None)
@@ -38,5 +65,5 @@ events.Rule(self, "ReglaNotificar", event_bus=bus,
             targets=[targets.LambdaFunction(notificar, retry_attempts=0)])'''
 nuevas = [(sg + l) if l else l for l in bloque.splitlines()]
 lineas[i + 1:i + 1] = nuevas
-open(p, "w", encoding="utf-8").write("\n".join(lineas) + ("\n" if s.endswith("\n") else ""))
 print("Notificaciones agregadas al stack.")
+open(p, "w", encoding="utf-8").write(agregar_vigia("\n".join(lineas) + ("\n" if s.endswith("\n") else "")))

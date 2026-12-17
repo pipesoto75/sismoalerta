@@ -9,11 +9,17 @@ self.addEventListener("push", (e) => {
   try { m = e.data ? e.data.json() : {}; } catch { m = {}; }
   const titulo = m.titulo || "SismoAlerta";
   e.waitUntil((async () => {
+    // sismo del catálogo del SGC: la distancia a la persona se calcula aquí, con el punto guardado en este teléfono
+    let cuerpo = m.cuerpo || "";
+    if (m.tipo === "catalogo" && typeof m.lat === "number") {
+      const p = await puntoGuardado();
+      if (p) cuerpo = `A ${Math.round(distanciaKm(p.lat, p.lon, m.lat, m.lon))} km de ${p.nombre} · ${cuerpo}`;
+    }
     // si la app está abierta y a la vista, ella ya muestra la alerta con su sirena: la notificación sale en silencio
     const ventanas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const aLaVista = ventanas.some((c) => c.visibilityState === "visible");
     await self.registration.showNotification(titulo, {
-      body: m.cuerpo || "",
+      body: cuerpo,
       tag: m.tag || "sismoalerta",
       renotify: true,
       requireInteraction: !!m.urgente,
@@ -27,6 +33,18 @@ self.addEventListener("push", (e) => {
     });
   })());
 });
+
+async function puntoGuardado() {
+  try {
+    const r = await (await caches.open("sismoalerta-avisos")).match("/__punto");
+    return r ? await r.json() : null;
+  } catch { return null; }
+}
+
+function distanciaKm(a, b, c, d) {
+  const r = Math.PI / 180, x = Math.sin(((c - a) * r) / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(((d - b) * r) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(x));
+}
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

@@ -3,7 +3,8 @@ import { leerMensaje } from "../lib/mensajes";
 import { agregarVersion, alertaPrincipal, sinSimulacros, estadoInicial, limpiar, segundosParaS, type EstadoAlertas } from "../lib/alerta";
 import { Reloj } from "../lib/reloj";
 import { mensajesSimulados, reproducir, type VersionGrabada } from "../lib/simulacion";
-import { activarNotificaciones } from "../lib/notificaciones";
+import { activarNotificaciones, guardarPuntoParaAvisos } from "../lib/notificaciones";
+import ciudadesAvisos from "../data/ciudades.json";
 import { activarAudio, audioActivo, intentarAudioSinToque, detenerSirenaMp3, hablar, mantenerPantalla, sirenaMp3, vibrar } from "../lib/sonido";
 import { CIUDADES, type Alerta, type Lugar, type MensajeSismo } from "../lib/tipos";
 import { dentroDeColombia, paraPanel, redondear, type Posicion } from "../lib/ubicacion";
@@ -152,6 +153,11 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
   const [intento, setIntento] = useState(0);
   const [intentoReporte, setIntentoReporte] = useState(0);
   const [ubicacion, setUbicacion] = useState<Posicion | null>(leerUbicacion);
+  // punto para la distancia en los avisos de sismos del SGC (se queda en el teléfono; lo lee el service worker)
+  useEffect(() => {
+    const c = (ciudadesAvisos as { nombre: string; lat: number; lon: number }[]).find((x) => x.nombre === prefs.ciudad) ?? ciudadesAvisos[0];
+    void guardarPuntoParaAvisos(ubicacion ? { lat: ubicacion.lat, lon: ubicacion.lon, nombre: "usted" } : { lat: c.lat, lon: c.lon, nombre: c.nombre });
+  }, [ubicacion, prefs.ciudad]);
   const [estadoUbicacion, setEstadoUbicacion] = useState<EstadoUbicacion>(() => (leerUbicacion() ? "lista" : "sin-pedir"));
   const ubicacionRef = useRef(ubicacion);
   ubicacionRef.current = ubicacion;
@@ -206,7 +212,7 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     const abrir = () => {
       if (cerrado) return;
       setConexion("conectando");
-      try { ws = new WebSocket(URL_WS); } catch { timer = setTimeout(abrir, espera); return; }
+      try { ws = new WebSocket(URL_WS); } catch { timer = setTimeout(abrir, espera * (0.5 + Math.random())); return; }
       wsRef.current = ws;
       ws.onopen = () => { espera = 1000; setConexion("conectado"); setIntentoReporte((n) => n + 1); };
       ws.onmessage = (ev) => {
@@ -236,7 +242,9 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
       ws.onclose = () => {
         if (cerrado) return;
         setConexion("desconectado");
-        timer = setTimeout(abrir, espera);
+        // espera al azar (± 50 %): si se cae la conexión de todo el auditorio, no vuelven todos en el mismo segundo y no
+        // se satura el límite de ejecuciones simultáneas de Lambda de la cuenta
+        timer = setTimeout(abrir, espera * (0.5 + Math.random()));
         espera = Math.min(espera * 2, 15000);
       };
       ws.onerror = () => ws?.close();

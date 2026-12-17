@@ -177,6 +177,16 @@ class SismoAlertaStack(Stack):
                     event_pattern=events.EventPattern(source=["sismoalerta.detector", "sismoalerta.prueba", "sismoalerta.admin"],
                                                       detail_type=["SismoDetectado", "Simulacro"]),
                     targets=[targets.LambdaFunction(notificar, retry_attempts=0)])
+
+        # vigía del catálogo: cada minuto revisa los sismos nuevos del SGC y avisa según el umbral de cada teléfono
+        vigia = fn("VigiaSgc", "vigia_sgc", {"SUSCRIPCIONES": suscripciones.table_name, "PARAM_VAPID": "/sismoalerta/vapid_privada",
+                                             "API_URL": api.url or ""}, segundos=60)
+        vigia.add_layers(capa_push)
+        suscripciones.grant_read_write_data(vigia)
+        vigia.add_to_role_policy(iam.PolicyStatement(actions=["ssm:GetParameter"], resources=[
+            f"arn:aws:ssm:{self.region}:{self.account}:parameter/sismoalerta/vapid_privada"]))
+        events.Rule(self, "ReglaVigiaSgc", schedule=events.Schedule.rate(Duration.minutes(1)),
+                    targets=[targets.LambdaFunction(vigia, retry_attempts=0)])
         # límites: el catálogo lo abre todo el auditorio a la vez; el panel consulta cada 2 s y más que eso solo puede
         # ser alguien probando claves
         lento = {"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 20}

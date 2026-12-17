@@ -46,7 +46,8 @@ export default function Sismos() {
   const [cat, setCat] = useState<Catalogo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
-  const [elegido, setElegido] = useState<string | null>(null);
+  // /sismos?id=… (desde la notificación de un sismo nuevo) abre ese sismo
+  const [elegido, setElegido] = useState<string | null>(() => new URLSearchParams(location.search).get("id")?.slice(0, 40) ?? null);
   const [hoja, setHoja] = useState<PosHoja>("media");
   const [soloColombia, setSoloColombia] = useState(true);
   /** «auto»: SGC si responde, si no EMSC y luego USGS. «usgs»: solo el catálogo del USGS (se filtra a Colombia). */
@@ -78,7 +79,7 @@ export default function Sismos() {
     const fallo = (msg: string) => {
       if (!vivo) return;
       fallos++;
-      if (fallos <= 2) { clearTimeout(reintento); reintento = setTimeout(() => void traer(), fallos === 1 ? 3000 : 10000); }
+      if (fallos <= 2) { clearTimeout(reintento); reintento = setTimeout(() => void traer(), (fallos === 1 ? 3000 : 10000) * (0.6 + 0.8 * Math.random())); }
       else setError(msg);
     };
     const traer = async () => {

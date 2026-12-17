@@ -92,8 +92,9 @@ export default function Privacidad() {
         <Bloque n="06b" titulo="Notificaciones">
           <p>
             Si permite las notificaciones, su navegador entrega una dirección de su servicio de avisos (de Google, Mozilla
-            o Apple) y dos claves para cifrar el mensaje. SismoAlerta guarda solo eso, sin su nombre ni su ubicación, para
-            avisarle de una alerta o de un simulacro de la charla con la app cerrada. Se borra sola a los 60 días, o
+            o Apple) y dos claves para cifrar el mensaje. SismoAlerta guarda solo eso y la magnitud mínima que usted eligió,
+            sin su nombre ni su ubicación, para avisarle de una alerta, de un simulacro de la charla o de un sismo nuevo del
+            catálogo del SGC con la app cerrada. La distancia que muestra el aviso la calcula su teléfono. Se borra sola a los 60 días, o
             cuando usted las desactiva en Ajustes o en la configuración del navegador.
           </p>
         </Bloque>
