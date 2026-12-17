@@ -150,6 +150,33 @@ class SismoAlertaStack(Stack):
         # catálogo público de sismos recientes (SGC, con el USGS de respaldo)
         catalogo = fn("Catalogo", "sismos", {}, segundos=15)
         api.add_routes(path="/sismos", methods=[apigw.HttpMethod.GET], integration=integ.HttpLambdaIntegration("IntCatalogo", catalogo))
+        # forma de onda en vivo (respaldo del visor de sismogramas cuando el navegador no puede pedirla a EarthScope)
+        onda = fn("Onda", "onda", {}, segundos=15)
+        api.add_routes(path="/onda", methods=[apigw.HttpMethod.GET], integration=integ.HttpLambdaIntegration("IntOnda", onda))
+
+        # ---------- notificaciones push: avisan aunque la app esté cerrada (Web Push con VAPID)
+        suscripciones = ddb.Table(self, "Suscripciones", table_name="sismoalerta-suscripciones",
+                                  partition_key=ddb.Attribute(name="id", type=ddb.AttributeType.STRING),
+                                  billing_mode=ddb.BillingMode.PAY_PER_REQUEST, time_to_live_attribute="ttl",
+                                  removal_policy=RemovalPolicy.DESTROY)
+        suscribir = fn("Suscribir", "suscripcion", {"SUSCRIPCIONES": suscripciones.table_name})
+        suscripciones.grant_read_write_data(suscribir)
+        api.add_routes(path="/suscripcion", methods=[apigw.HttpMethod.POST],
+                       integration=integ.HttpLambdaIntegration("IntSuscribir", suscribir))
+        capa_push = lambda_.LayerVersion(self, "CapaPush", code=lambda_.Code.from_asset(os.path.join(os.path.dirname(__file__), "capa_push")),
+                                         compatible_runtimes=[lambda_.Runtime.PYTHON_3_12],
+                                         compatible_architectures=[lambda_.Architecture.ARM_64],
+                                         description="cryptography para Web Push")
+        notificar = fn("Notificar", "notificar", {"SUSCRIPCIONES": suscripciones.table_name,
+                                                  "PARAM_VAPID": "/sismoalerta/vapid_privada"}, segundos=30)
+        notificar.add_layers(capa_push)
+        suscripciones.grant_read_write_data(notificar)
+        notificar.add_to_role_policy(iam.PolicyStatement(actions=["ssm:GetParameter"], resources=[
+            f"arn:aws:ssm:{self.region}:{self.account}:parameter/sismoalerta/vapid_privada"]))
+        events.Rule(self, "ReglaNotificar", event_bus=bus,
+                    event_pattern=events.EventPattern(source=["sismoalerta.detector", "sismoalerta.prueba", "sismoalerta.admin"],
+                                                      detail_type=["SismoDetectado", "Simulacro"]),
+                    targets=[targets.LambdaFunction(notificar, retry_attempts=0)])
         # límites: el catálogo lo abre todo el auditorio a la vez; el panel consulta cada 2 s y más que eso solo puede
         # ser alguien probando claves
         lento = {"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 20}

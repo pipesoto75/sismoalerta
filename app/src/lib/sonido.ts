@@ -2,31 +2,80 @@
 // Los navegadores solo permiten sonar después de un toque del usuario: `activar()` se llama desde un botón.
 
 let ctx: AudioContext | null = null;
-let mp3: HTMLAudioElement | null = null;
 export const RUTA_SIRENA = "/sonidos/alerta-sismica.mp3";
 
-/** Sirena grabada (MP3). Se desbloquea con el toque de "Activar alertas" (iOS y Chrome lo exigen). */
+// La sirena grabada se reproduce con Web Audio (un búfer decodificado), NO con un elemento <audio>: así el teléfono no
+// la trata como música y no aparece un reproductor en la barra de notificaciones ni en la pantalla de bloqueo.
+let bufer: AudioBuffer | null = null;
+let cargando: Promise<AudioBuffer | null> | null = null;
+let fuente: AudioBufferSourceNode | null = null;
+let pedida = 0;                    // para no arrancar una sirena que ya se detuvo mientras se cargaba
+
+function cargarSirena(): Promise<AudioBuffer | null> {
+  if (bufer) return Promise.resolve(bufer);
+  if (!ctx) return Promise.resolve(null);
+  const c = ctx;
+  cargando ??= fetch(RUTA_SIRENA)
+    .then((r) => r.arrayBuffer())
+    .then((a) => c.decodeAudioData(a))
+    .then((b) => (bufer = b))
+    .catch(() => { cargando = null; return null; });
+  return cargando;
+}
+
+/** Sirena grabada. Si todavía no está lista, suena la sintetizada mientras tanto. */
 export function sirenaMp3() {
-  try {
-    mp3 ??= new Audio(RUTA_SIRENA);
-    mp3.currentTime = 0;
-    mp3.volume = 1;
-    mp3.play().catch(() => sirena(6));
-  } catch {
-    sirena(6);
-  }
+  if (!ctx || !maestro || ctx.state !== "running") return;
+  detenerSirenaMp3();
+  const yo = ++pedida;
+  const tocar = (b: AudioBuffer) => {
+    if (yo !== pedida || !ctx || !maestro) return;
+    const f = ctx.createBufferSource();
+    f.buffer = b;
+    f.connect(maestro);
+    f.onended = () => { if (fuente === f) fuente = null; };
+    f.start();
+    fuente = f;
+  };
+  if (bufer) tocar(bufer);
+  else { sirena(4); void cargarSirena().then((b) => b && tocar(b)); }
 }
 export function detenerSirenaMp3() {
-  try { mp3?.pause(); } catch { /* nada */ }
+  pedida++;
+  try { fuente?.stop(); } catch { /* ya terminó */ }
+  fuente = null;
 }
-export const sirenaSonando = () => !!mp3 && !mp3.paused;
+export const sirenaSonando = () => !!fuente;
 let maestro: GainNode | null = null;
 
 export function audioActivo() {
   return !!ctx && ctx.state === "running";
 }
 
-export async function activarAudio(): Promise<boolean> {
+/**
+ * Intenta dejar el audio listo SIN un toque. Chrome lo permite en apps instaladas y en sitios que la persona usa con
+ * frecuencia; si el navegador no lo permite, el audio queda pendiente del primer toque (no hay forma de saltarse eso).
+ */
+export async function intentarAudioSinToque(): Promise<boolean> {
+  try {
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return false;
+    ctx ??= new AC();
+    if (!maestro) {
+      maestro = ctx.createGain();
+      maestro.gain.value = 0.9;
+      maestro.connect(ctx.destination);
+    }
+    if (ctx.state !== "running") await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 400))]);
+    if (ctx.state === "running") void cargarSirena();
+    return ctx.state === "running";
+  } catch {
+    return false;
+  }
+}
+
+/** Deja el audio listo dentro de un toque. Con `confirmar` suena un pitido corto (solo al activarlas a propósito). */
+export async function activarAudio(confirmar = true): Promise<boolean> {
   try {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return false;
@@ -37,17 +86,8 @@ export async function activarAudio(): Promise<boolean> {
       maestro.connect(ctx.destination);
     }
     if (ctx.state !== "running") await ctx.resume();
-    tono(880, 0.08, 0.15);                 // confirmación corta
-    // desbloquea el MP3: reproducir en silencio y pausar dentro del mismo toque
-    try {
-      mp3 ??= new Audio(RUTA_SIRENA);
-      mp3.preload = "auto";
-      mp3.muted = true;
-      await mp3.play();
-      mp3.pause();
-      mp3.currentTime = 0;
-      mp3.muted = false;
-    } catch { /* se usará la sirena sintetizada */ }
+    if (confirmar) tono(880, 0.08, 0.15);  // confirmación corta
+    void cargarSirena();                    // se decodifica una vez y queda lista
     return ctx.state === "running";
   } catch {
     return false;

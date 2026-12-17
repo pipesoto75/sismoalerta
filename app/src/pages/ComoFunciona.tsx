@@ -1,4 +1,4 @@
-import { Icon, type NombreIcono } from "../components/Icon";
+import type { NombreIcono } from "../components/Icon";
 import { Aparecer, Encabezado, NumeroAnimado, Tarjeta } from "../components/ui";
 
 const FLUJO: { n: string; icono: NombreIcono; titulo: string; servicio: string; txt: string; dato: string }[] = [
@@ -24,7 +24,7 @@ export default function ComoFunciona() {
       <section className="container-x pb-6 pt-10 md:pt-14">
         <Aparecer>
           <p className="eyebrow">Arquitectura en AWS</p>
-          <h1 className="h-hero mt-4 max-w-4xl">De la roca a su bolsillo en menos de un segundo.</h1>
+          <h1 className="h-hero mt-2 max-w-4xl">Cómo funciona SismoAlerta</h1>
           <p className="muted mt-5 max-w-3xl text-[18px]">
             Un sismo produce dos ondas principales. La onda P es rápida y suave; la onda S llega después y es la que derrumba.
             Toda la idea es detectar la P, decidir en un instante y avisar antes de la S.
@@ -34,29 +34,24 @@ export default function ComoFunciona() {
 
       {/* Flujo */}
       <section className="container-x py-12">
-        <ol className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {FLUJO.map((f, i) => (
-            <Aparecer key={f.n} retraso={i * 0.05}>
-              <li className="h-full list-none">
-                <Tarjeta className="h-full">
-                  <div className="flex items-center justify-between">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-lg border border-hueso/15 text-magma"><Icon nombre={f.icono} /></span>
-                    <span className="font-mono text-[13px] text-hueso/40">{f.n}</span>
-                  </div>
-                  <h3 className="mt-4 text-[22px]">{f.titulo}</h3>
-                  <p className="eyebrow-onda mt-1 normal-case tracking-[0.06em]">{f.servicio}</p>
-                  <p className="muted mt-3 text-[15px]">{f.txt}</p>
-                  <p className="mt-4 border-t border-hueso/10 pt-3 font-mono text-[13px] text-hueso/70">{f.dato}</p>
-                </Tarjeta>
-              </li>
-            </Aparecer>
+        <h2 className="h-section">El camino de una alerta</h2>
+        <ol className="mt-6 divide-y divide-hueso/10 border-y border-hueso/10">
+          {FLUJO.map((f) => (
+            <li key={f.n} className="grid gap-x-8 gap-y-1 py-5 md:grid-cols-[220px_1fr_230px]">
+              <div>
+                <h3 className="text-[19px] font-semibold">{f.titulo}</h3>
+                <p className="mt-0.5 text-[13.5px] text-onda">{f.servicio}</p>
+              </div>
+              <p className="muted text-[15.5px] leading-relaxed">{f.txt}</p>
+              <p className="font-mono text-[13px] text-hueso/60 md:text-right">{f.dato}</p>
+            </li>
           ))}
         </ol>
       </section>
 
       {/* Presupuesto de tiempo */}
       <section className="container-x py-12">
-        <Encabezado eyebrow="El presupuesto de tiempo" titulo={<>¿En qué se van los <NumeroAnimado valor={total} decimales={1} /> segundos?</>}>
+        <Encabezado titulo={<>¿En qué se van los <NumeroAnimado valor={total} decimales={1} /> segundos?</>}>
           Medido en la nube el 16 de diciembre con la réplica del 10 de agosto. La parte más grande es física: nadie puede hacer
           que la onda P llegue antes a la estación. Lo demás es ingeniería, y ahí es donde se gana.
         </Encabezado>
@@ -84,14 +79,14 @@ export default function ComoFunciona() {
 
       {/* Algoritmos */}
       <section className="container-x py-12">
-        <Encabezado eyebrow="Sismología en tiempo real" titulo="Tres preguntas en tres segundos" />
+        <Encabezado titulo="Los tres cálculos del detector" />
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {[
             { q: "¿Es un sismo?", a: "STA/LTA", d: "Compara la energía del último medio segundo con la de los últimos 10. Si salta más de 4 veces, la estación «dispara». Hay estado entre paquetes y un calentamiento de 30 s." },
             { q: "¿Qué tan fuerte?", a: "Pd y τc", d: "Pd es el desplazamiento máximo en los primeros segundos de la onda P; τc, su periodo. Los sismos grandes empiezan con más amplitud y más lento (Wu y Zhao 2006, Kanamori 2005)." },
             { q: "¿Dónde?", a: "Búsqueda en malla", d: "Prueba miles de epicentros y seis profundidades hasta encontrar el que mejor explica los tiempos de llegada. La cuenta usa toda la región compatible, no solo el mejor punto." },
-          ].map((x, i) => (
-            <Aparecer key={x.q} retraso={i * 0.06}>
+          ].map((x) => (
+            <Aparecer key={x.q}>
               <Tarjeta className="h-full">
                 <p className="eyebrow">{x.a}</p>
                 <h3 className="mt-3 text-[24px]">{x.q}</h3>
@@ -104,7 +99,7 @@ export default function ComoFunciona() {
 
       {/* Defensas */}
       <section className="container-x py-12">
-        <Encabezado eyebrow="Cero falsas alarmas" titulo="Seis defensas antes de asustar a una ciudad">
+        <Encabezado titulo="Cómo se evitan las falsas alarmas">
           Una falsa alarma destruye la confianza. Con los datos reales, la primera versión del sistema dio 17. Hoy da cero.
         </Encabezado>
         <ul className="mt-8 grid gap-3 sm:grid-cols-2">
@@ -115,11 +110,10 @@ export default function ComoFunciona() {
             ["Magnitudes que coinciden", "Cada estación estima la magnitud; si se contradicen (dispersión mayor a 0,7), es ruido."],
             ["La coda no es otro sismo", "Las detecciones de la onda S y de la coda de un sismo fuerte se asignan a ese sismo y no crean fantasmas."],
             ["Cancelación automática", "Si la red no confirma una preliminar en 8 s, o las vecinas callan, la alerta se retira y se avisa."],
-          ].map(([t, d], i) => (
-            <Aparecer key={t} retraso={i * 0.04}>
-              <li className="flex h-full gap-4 rounded-md border border-hueso/10 p-5">
-                <Icon nombre="escudo" className="mt-0.5 h-6 w-6 shrink-0 text-onda" />
-                <span><span className="block font-semibold">{t}</span><span className="muted mt-1 block text-[15px]">{d}</span></span>
+          ].map(([t, d]) => (
+            <Aparecer key={t}>
+              <li className="h-full border-l border-hueso/15 py-1 pl-4">
+                <span className="block font-semibold">{t}</span><span className="muted mt-1 block text-[15px]">{d}</span>
               </li>
             </Aparecer>
           ))}
@@ -128,7 +122,7 @@ export default function ComoFunciona() {
 
       {/* Lecciones */}
       <section className="container-x py-12">
-        <Encabezado eyebrow="Bitácora de ingeniería" titulo="Lo que la nube nos enseñó en una noche">
+        <Encabezado titulo="Errores que aparecieron al pasar a la nube">
           Pasar de la simulación local a AWS destapó cuatro fallas que ninguna prueba local mostraba. Todas quedaron corregidas y
           con su prueba automática.
         </Encabezado>
@@ -138,11 +132,10 @@ export default function ComoFunciona() {
             ["Ciclos de 18 segundos", "Durante la coda del M7, las estaciones volvían a disparar sin parar. El asociador se ahogó. Ahora tiene límites y un presupuesto de 0,25 s por ciclo."],
             ["Un NaN perdió la preliminar", "La alerta de una estación no tiene profundidad y su valor vacío no era JSON válido. Ahora cada canal falla por separado."],
             ["Una cuenta demasiado optimista", "Con 8 estaciones prometió 13,2 s cuando quedaban 9,6. Ahora usa la región de confianza de la localización: nunca promete de más."],
-          ].map(([t, d], i) => (
-            <Aparecer key={t} retraso={i * 0.04}>
-              <li className="grid gap-2 rounded-md border border-hueso/10 p-5 sm:grid-cols-[48px_1fr]">
-                <span className="dato text-[22px] text-magma">0{i + 1}</span>
-                <span><span className="block text-[18px] font-semibold">{t}</span><span className="muted mt-1 block text-[15px]">{d}</span></span>
+          ].map(([t, d]) => (
+            <Aparecer key={t}>
+              <li className="border-b border-hueso/10 pb-4">
+                <span className="block text-[17px] font-semibold">{t}</span><span className="muted mt-1 block text-[15px]">{d}</span>
               </li>
             </Aparecer>
           ))}
@@ -151,17 +144,17 @@ export default function ComoFunciona() {
 
       {/* Costos */}
       <section className="container-x py-12">
-        <Encabezado eyebrow="Costo mensual estimado" titulo="Una alerta sísmica cuesta menos que un plan de celular" />
+        <Encabezado titulo="Costo mensual estimado en AWS" />
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {[
             { n: "Prototipo", v: 44, d: "137 estaciones, un detector, la demo de la charla." },
             { n: "Piloto Eje Cafetero", v: 116, d: "Detector redundante en dos zonas, retención de datos y monitoreo." },
             { n: "Escala nacional", v: 292, d: "Toda la red, varias regiones de AWS y difusión masiva." },
-          ].map((c, i) => (
-            <Aparecer key={c.n} retraso={i * 0.06}>
+          ].map((c) => (
+            <Aparecer key={c.n}>
               <Tarjeta className="h-full">
                 <p className="label">{c.n}</p>
-                <p className="mt-3"><span className="dato text-[44px]">≈ <NumeroAnimado valor={c.v} /></span><span className="muted ml-2">USD/mes</span></p>
+                <p className="mt-2"><span className="dato text-[26px]">≈ {c.v}</span><span className="muted ml-1.5">USD/mes</span></p>
                 <p className="muted mt-3 text-[15px]">{c.d}</p>
               </Tarjeta>
             </Aparecer>

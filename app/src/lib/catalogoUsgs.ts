@@ -20,9 +20,10 @@ export function leerUsgs(f: unknown): SismoCatalogo | null {
   };
 }
 
-export async function catalogoUsgs(dias: number, mmin: number, senal?: AbortSignal): Promise<SismoCatalogo[]> {
+/** `mundial`: todo el planeta (sin la caja de Colombia), para cuando se desmarca «Solo Colombia». */
+export async function catalogoUsgs(dias: number, mmin: number, senal?: AbortSignal, mundial = false): Promise<SismoCatalogo[]> {
   const inicio = new Date(Date.now() - dias * 86400_000).toISOString().slice(0, 19);
-  const q = new URLSearchParams({ ...Object.fromEntries(Object.entries(CAJA).map(([k, v]) => [k, String(v)])),
+  const q = new URLSearchParams({ ...(mundial ? {} : Object.fromEntries(Object.entries(CAJA).map(([k, v]) => [k, String(v)]))),
     starttime: inicio, minmagnitude: String(mmin), format: "geojson", orderby: "time", limit: "1000" });
   const r = await fetch(`${URL_USGS}?${q}`, { signal: senal });
   if (!r.ok) throw new Error(String(r.status));

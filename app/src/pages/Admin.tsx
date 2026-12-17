@@ -281,7 +281,7 @@ export default function Admin() {
                     <td className="px-4 py-2.5"><span className="font-mono">…{c.id}</span><span className="block text-[12px] text-hueso/50">{c.dispositivo ?? "?"} · {c.navegador ?? "?"}</span></td>
                     <td className="px-4 py-2.5">{c.ciudad ?? "–"}{c.lat !== undefined && <Icon nombre="ubicacion" className="ml-1 inline h-3.5 w-3.5 text-onda" />}</td>
                     <td className="px-4 py-2.5">{c.sonido ? <Icon nombre="volumen" className="h-4 w-4 text-onda" titulo="Sonido activo" /> : <Icon nombre="silencio" className="h-4 w-4 text-hueso/35" titulo="Sin sonido" />}</td>
-                    <td className="px-4 py-2.5">{c.alerta ? <span className={c.alerta.fase === "cancelada" ? "text-hueso/60" : "text-magma"}>{c.alerta.fase} v{c.alerta.version}{c.alerta.prueba ? " · prueba" : ""}</span> : <span className="text-hueso/40">–</span>}</td>
+                    <td className="px-4 py-2.5">{c.alerta ? <span className={c.alerta.fase === "cancelada" ? "text-hueso/60" : "text-magma"}>{c.alerta.fase} v{c.alerta.version}{c.alerta.prueba ? " · prueba" : ""}</span> : <span className="text-hueso/55">–</span>}</td>
                     <td className="dato px-4 py-2.5">{typeof c.alerta?.segundos === "number" ? `${fmt(c.alerta.segundos)} s` : "–"}</td>
                     <td className="dato px-4 py-2.5">{typeof c.alerta?.retraso_s === "number" ? `${fmt(c.alerta.retraso_s, 2)} s` : "–"}</td>
                     <td className="px-4 py-2.5 font-mono text-hueso/60">{hace(c.visto)}</td>
@@ -293,7 +293,7 @@ export default function Admin() {
           </div>
         </div>
       </div>
-      <p className="mt-6 text-[13px] text-hueso/45">Datos efímeros: cada registro se borra 3 horas después de conectarse. No hay nombres ni números de teléfono.</p>
+      <p className="mt-6 text-[13px] text-hueso/55">Datos efímeros: cada registro se borra 3 horas después de conectarse. No hay nombres ni números de teléfono.</p>
     </section>
   );
 }

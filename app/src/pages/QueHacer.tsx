@@ -63,7 +63,7 @@ export default function QueHacer() {
       <section className="container-x pb-6 pt-10 md:pt-14">
         <Aparecer>
           <p className="eyebrow">Cuando suena la alerta</p>
-          <h1 className="h-hero mt-4 max-w-4xl">Doce segundos alcanzan si ya sabe qué hacer.</h1>
+          <h1 className="h-hero mt-2 max-w-4xl">Qué hacer cuando suene la alerta</h1>
           <p className="muted mt-5 max-w-3xl text-[18px]">
             No hay tiempo para pensar ni para salir corriendo de un edificio. La respuesta tiene que ser automática:
             agáchese, cúbrase y sujétese. Practíquela hoy con su familia.
@@ -78,7 +78,7 @@ export default function QueHacer() {
               <li className="list-none">
                 <Tarjeta className="h-full p-6">
                   <div className="flex items-start justify-between">
-                    <span className="dato text-[15px] text-magma">0{i + 1}</span>
+                    <span className="text-[13.5px] text-hueso/50">Paso {i + 1}</span>
                   </div>
                   <Pictograma accion={p.accion} className="mx-auto h-40 w-52" animado={i === 0} />
                   <h2 className="mt-2 text-[30px]">{p.titulo}</h2>

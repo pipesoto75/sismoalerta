@@ -42,7 +42,7 @@ export function AvisoRepeticion() {
 
   return (
     <div role="alertdialog" aria-modal="true" aria-labelledby="titulo-repeticion"
-      className="fixed inset-0 z-[58] flex items-center justify-center overflow-y-auto bg-noche/95 p-5 backdrop-blur-sm">
+      className="fixed inset-0 z-[58] flex items-center justify-center overflow-y-auto bg-noche/95 p-5">
       <div className="pointer-events-none absolute inset-0 animate-[latir_1.6s_ease-in-out_infinite] border-[6px] border-magma" />
       <div className="relative w-full max-w-md text-center">
         <p className="inline-flex items-center gap-2 rounded-full border border-magma/70 bg-magma/15 px-3 py-1 font-mono text-[12px] uppercase tracking-[0.14em] text-magma">

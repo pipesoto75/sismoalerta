@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { transicion } from "../lib/transicion";
 import { useSearchParams } from "react-router-dom";
 import { useSismo } from "../hooks/SismoAlerta";
 import { intensidadEnElTiempo, PRESETS, simularEscenario, type Escenario } from "../lib/escenario";
@@ -66,6 +67,25 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
   }, [jugando, fin]);
   useEffect(() => { if (!confirmar) return; const x = setTimeout(() => setConfirmar(false), 4000); return () => clearTimeout(x); }, [confirmar]);
 
+  // Si la persona sale del simulador (p. ej. al monitor) y vuelve, la simulación sigue corriendo en el resto de la app:
+  // se retoma aquí en el mismo segundo, con su botón «Detener». Cuando la app la termina o la detiene, se para aquí.
+  const conAlertaEnCurso = useRef(false);
+  const retomada = useRef(false);
+  useEffect(() => {
+    if (retomada.current) return;
+    retomada.current = true;
+    const e = s.escenario;
+    if (!s.simulando || !e || e.fuente !== "local" || e.repeticion) return;
+    setEsc({ lat: e.lat, lon: e.lon, prof: e.prof, mag: e.mag, nombre: e.nombre });
+    setModo("propio");
+    inicio.current = performance.now() - (s.ahora - e.origen + 2) * 1000;
+    conAlertaEnCurso.current = true;
+    setJugando(true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (conAlertaEnCurso.current && !s.simulando) { conAlertaEnCurso.current = false; setJugando(false); setT(null); }
+  }, [s.simulando]);
+
   const mmi: Record<string, number> = {}, pga: Record<string, number> = {};
   for (const e of r.estaciones) {
     const m = t === null ? e.mmi : intensidadEnElTiempo(e, t, r.duracionS);
@@ -99,12 +119,19 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
   const reproducir = () => {
     inicio.current = performance.now();
     setT(-2); setJugando(true); setHoja("baja");
+    conAlertaEnCurso.current = false;
     if (conAlerta && primera) {
       if (!s.alertasActivas) s.activarAlertas();
-      s.simular({ ...esc, versiones: r.versiones }, 2);
+      conAlertaEnCurso.current = s.simular({ ...esc, versiones: r.versiones }, 2);
     }
   };
-  const detener = () => { setJugando(false); setT(null); if (s.escenario?.fuente === "local") s.detenerSimulacion(); };
+  const detener = () => {
+    conAlertaEnCurso.current = false;
+    setJugando(false); setT(null);
+    if (s.escenario?.fuente === "local") s.detenerSimulacion();
+  };
+  // la repetición del 10 de agosto (lanzada desde el monitor o la pestaña «10 ago») también se puede detener aquí
+  const repeticionEnCurso = s.simulando && !!s.escenario?.repeticion;
 
   const enviar = async () => {
     if (!enviarATodos) return;
@@ -139,6 +166,13 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
   );
   const acciones = (
           <div>
+            {repeticionEnCurso && (
+              <div className="mb-3 flex items-center gap-3 rounded-md border border-magma/50 bg-magma/[0.08] px-3 py-2.5">
+                <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-magma" />
+                <p className="min-w-0 flex-1 text-[13.5px] leading-snug">Repetición del 10 de agosto en curso{s.simulacroPanel ? " (desde el panel)" : ""}</p>
+                {!s.simulacroPanel && <button type="button" onClick={s.detenerSimulacion} className="shrink-0 text-[13px] font-semibold text-magma underline underline-offset-4">Detener</button>}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button type="button" className="btn col-span-2 min-h-[48px] px-3 text-[15px]" onClick={jugando ? detener : reproducir}>
                 <Icon nombre={jugando ? "pausa" : "play"} className="h-4 w-4" />{jugando ? "Detener" : conAlerta && primera ? "Simular el sismo con alerta" : "Reproducir las ondas"}
@@ -162,13 +196,13 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
 
           <div className="grid grid-cols-2 rounded-md border border-borde p-0.5" role="tablist" aria-label="Tipo de sismo">
             {([["historico", "Sismos históricos"], ["propio", "Crear un sismo"]] as const).map(([k, txt]) => (
-              <button key={k} type="button" role="tab" aria-selected={modo === k} onClick={() => setModo(k)}
+              <button key={k} type="button" role="tab" aria-selected={modo === k} onClick={() => transicion(() => setModo(k))}
                 className={`min-h-[40px] rounded-[5px] text-[14px] font-medium ${modo === k ? "bg-hueso text-noche" : "text-hueso/65"}`}>{txt}</button>
             ))}
           </div>
 
           {modo === "historico" ? (
-            <ul className="space-y-1.5">
+            <ul className="foco-lista space-y-1.5">
               {PRESETS.map((p) => (
                 <li key={p.nombre}>
                   <button type="button" onClick={() => cambiar({ lat: p.lat, lon: p.lon, prof: p.prof, mag: p.mag }, p.nombre)} aria-pressed={esc.nombre === p.nombre}
@@ -193,7 +227,7 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
                 <div className="py-2.5"><p className="text-[11.5px] text-hueso/50">Intensidad</p><p className="dato text-[22px]" style={{ color: colorIntensidad(enPunto.mmi) }}>{grado(enPunto.mmi).romano}</p><p className="text-[11.5px] text-hueso/50">{grado(enPunto.mmi).nombre}</p></div>
                 <div className="py-2.5"><p className="text-[11.5px] text-hueso/50">PGA</p><p className="dato text-[22px]">{fmt(enPunto.pga, enPunto.pga >= 100 ? 0 : 1)}</p><p className="text-[11.5px] text-hueso/50">cm/s²</p></div>
                 <div className="py-2.5"><p className="text-[11.5px] text-hueso/50">Aviso</p>
-                  <p className={`dato text-[22px] ${enPunto.aviso !== null && enPunto.aviso > 0 ? "text-magma" : "text-hueso/45"}`}>{enPunto.aviso === null ? "–" : enPunto.aviso > 0 ? `${fmt(enPunto.aviso, 0)} s` : "0 s"}</p>
+                  <p className={`dato text-[22px] ${enPunto.aviso !== null && enPunto.aviso > 0 ? "text-magma" : "text-hueso/55"}`}>{enPunto.aviso === null ? "–" : enPunto.aviso > 0 ? `${fmt(enPunto.aviso, 0)} s` : "0 s"}</p>
                   <p className="text-[11.5px] text-hueso/50">{enPunto.aviso === null ? "sin alerta" : enPunto.aviso > 0 ? "antes de la onda S" : "zona ciega"}</p></div>
               </div>
             </div>
@@ -209,7 +243,7 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
           <div>
             <p className="label">Ciudades</p>
             <table className="mt-2 w-full text-[13.5px]">
-              <thead><tr className="text-left text-[12px] font-medium text-hueso/45">
+              <thead><tr className="text-left text-[12px] font-medium text-hueso/55">
                 <th className="py-1.5 font-normal">Lugar</th><th className="font-normal">Int.</th><th className="font-normal">PGA</th><th className="font-normal">Onda S</th><th className="text-right font-normal">Aviso</th>
               </tr></thead>
               <tbody className="divide-y divide-hueso/[0.06]">
@@ -217,17 +251,17 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
                   const aviso = primera ? c.ts - primera.t : null;
                   return (
                     <tr key={c.nombre}>
-                      <td className="py-2">{c.nombre}<span className="block font-mono text-[11.5px] text-hueso/40">{fmt(c.distKm, 0)} km</span></td>
+                      <td className="py-2">{c.nombre}<span className="block font-mono text-[11.5px] text-hueso/55">{fmt(c.distKm, 0)} km</span></td>
                       <td><span className="rounded px-1.5 py-0.5 font-mono text-[12px] font-bold text-noche" style={{ background: colorIntensidad(c.mmi) }}>{grado(c.mmi).romano}</span></td>
                       <td className="font-mono">{fmt(c.pga, 0)}</td>
                       <td className="font-mono">{fmt(c.ts)} s</td>
-                      <td className={`text-right font-mono font-semibold ${aviso !== null && aviso > 0 ? "text-magma" : "text-hueso/40"}`}>{aviso === null ? "–" : aviso > 0 ? `${fmt(aviso)} s` : "zona ciega"}</td>
+                      <td className={`text-right font-mono font-semibold ${aviso !== null && aviso > 0 ? "text-magma" : "text-hueso/55"}`}>{aviso === null ? "–" : aviso > 0 ? `${fmt(aviso)} s` : "zona ciega"}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-            <p className="mt-2 text-[12.5px] leading-snug text-hueso/45">«Aviso»: segundos entre la primera alerta y la onda S. «Zona ciega»: la onda S llega antes que la alerta.</p>
+            <p className="mt-2 text-[12.5px] leading-snug text-hueso/55">«Aviso»: segundos entre la primera alerta y la onda S. «Zona ciega»: la onda S llega antes que la alerta.</p>
           </div>
 
           <div>
@@ -236,13 +270,13 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
               {[...r.estaciones].sort((a, b) => a.distKm - b.distKm).slice(0, 10).map((e) => (
                 <li key={e.id} className="flex items-center gap-3 py-2">
                   <span className="flex h-6 w-8 items-center justify-center rounded font-mono text-[12px] font-bold text-noche" style={{ background: colorIntensidad(e.mmi) }}>{grado(e.mmi).romano}</span>
-                  <span className="flex-1 font-mono">{e.id}<span className="block text-[11.5px] text-hueso/40">{fmt(e.distKm, 0)} km · P {fmt(e.tp)} s · S {fmt(e.ts)} s</span></span>
-                  <span className="font-mono text-hueso/70">{fmt(e.pga, 1)}<span className="text-[11px] text-hueso/40"> cm/s²</span></span>
+                  <span className="flex-1 font-mono">{e.id}<span className="block text-[11.5px] text-hueso/55">{fmt(e.distKm, 0)} km · P {fmt(e.tp)} s · S {fmt(e.ts)} s</span></span>
+                  <span className="font-mono text-hueso/70">{fmt(e.pga, 1)}<span className="text-[11px] text-hueso/55"> cm/s²</span></span>
                 </li>
               ))}
             </ul>
           </div>
-          <p className="text-[12.5px] leading-snug text-hueso/45">
+          <p className="text-[12.5px] leading-snug text-hueso/55">
             Movimiento del suelo en roca con el modelo de Youngs et al. (1997) e intensidad con Worden et al. (2012). Los suelos
             blandos pueden amplificarlo. La alerta sigue la lógica del detector real (preliminar con una estación si M ≥ 5,8 y
             la estación está a menos de 60 km; confirmación con 5 estaciones) y la cuenta resta 1 s + 2 % del viaje de la onda S.
@@ -316,7 +350,7 @@ function Personalizado({ esc, cambiar, ubicacion }: { esc: Escenario; cambiar: (
         </div>
         <div className="mt-2 flex flex-wrap gap-2 text-[13px]">
           {ubicacion && <button type="button" onClick={() => cambiar({ lat: +ubicacion.lat.toFixed(3), lon: +ubicacion.lon.toFixed(3) }, "Sismo bajo su ubicación")} className="rounded-md border border-borde px-2.5 py-1.5 text-hueso/75 hover:text-hueso">Bajo mi ubicación</button>}
-          <span className="self-center text-hueso/45">o toque el mapa</span>
+          <span className="self-center text-hueso/55">o toque el mapa</span>
         </div>
       </div>
 
@@ -385,7 +419,7 @@ function Observador({ obs, setObs, hayUbicacion, toque, setToque }: { obs: Obser
           </ul>
         )}
       </div>
-      <p className="mt-1.5 text-[12px] text-hueso/45">Este punto solo se usa aquí, en su pantalla; no se envía a ninguna parte.</p>
+      <p className="mt-1.5 text-[12px] text-hueso/55">Este punto solo se usa aquí, en su pantalla; no se envía a ninguna parte.</p>
     </div>
   );
 }

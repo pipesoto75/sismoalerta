@@ -5,6 +5,7 @@ import { ciudadMasCercana } from "../lib/ubicacion";
 import { Link } from "react-router-dom";
 import { Icon } from "../components/Icon";
 import { Aparecer, EstadoConexion, Interruptor, fmt } from "../components/ui";
+import { PanelNotificaciones } from "../components/PanelNotificaciones";
 
 export default function Ajustes() {
   const s = useSismo();
@@ -19,7 +20,7 @@ export default function Ajustes() {
       <div className="mt-10 space-y-10">
         <div>
           <h2 className="text-[22px]">1. Active las alertas</h2>
-          <p className="muted mt-1 text-[15px]">Se activan una vez y quedan guardadas en este teléfono. Al volver a abrir la página, el primer toque en cualquier parte rearma el sonido (el navegador no deja sonar una página antes de que usted la toque). Mantenga la página abierta: con la pantalla apagada algunos teléfonos pausan la conexión.</p>
+          <p className="muted mt-1 text-[15px]">Se activan una vez y quedan guardadas en este teléfono; no tiene que volver a activarlas. Si instala la app en la pantalla de inicio, el sonido queda listo apenas la abre. En el navegador, por seguridad, el sonido se habilita con su primer toque en la página. Mantenga la página abierta: con la pantalla apagada algunos teléfonos pausan la conexión.</p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             {s.alertasActivas ? (
               <>
@@ -33,6 +34,7 @@ export default function Ajustes() {
               <Icon nombre="pantalla" className="h-4 w-4" />{s.pantallaEncendida ? "Pantalla siempre encendida" : "Pantalla: normal"}
             </span>
           </div>
+          <PanelNotificaciones />
         </div>
 
         <div>

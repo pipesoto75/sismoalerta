@@ -2,6 +2,8 @@
 
 **Prototipo de alerta sísmica temprana en AWS, validado con los registros reales del sismo de magnitud 7,4 del 10 de agosto de 2026 en Colombia.**
 
+**App:** [sismoalerta.co](https://sismoalerta.co)
+
 ![Pruebas](https://github.com/pipesoto75/sismoalerta/actions/workflows/pruebas.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Licencia](https://img.shields.io/badge/licencia-MIT-green)
@@ -87,6 +89,9 @@ python scripts/demo_local.py --datos datos/10ago       # réplica con los datos 
 `app/` es la página que el público abre en el teléfono: alerta a pantalla completa con cuenta regresiva, sirena,
 vibración y voz, la reconstrucción animada del 10 de agosto y el protocolo de qué hacer. Se publica con
 `bash scripts/publicar_web.sh` (ver [app/README.md](app/README.md)).
+
+Las notificaciones push (avisos con la app cerrada) necesitan, una sola vez antes de desplegar,
+`bash scripts/notificaciones.sh`: crea las claves VAPID (la privada queda cifrada en SSM) y la capa de la Lambda.
 
 ## Estructura
 

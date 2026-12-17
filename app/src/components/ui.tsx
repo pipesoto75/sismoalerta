@@ -1,60 +1,33 @@
-import { animate, motion, useInView, useReducedMotion } from "framer-motion";
-import { useEffect, useRef, useState, type ReactNode, type MouseEvent } from "react";
+import { type ReactNode } from "react";
 import { useSismo } from "../hooks/SismoAlerta";
 import { Icon, type NombreIcono } from "./Icon";
 
-/** Entrada suave de cada sección (fade + 10 px), respetando "reducir movimiento". */
-export function Aparecer({ children, className = "", retraso = 0 }: { children: ReactNode; className?: string; retraso?: number }) {
-  const reducir = useReducedMotion();
-  return (
-    <motion.div
-      className={className}
-      initial={reducir ? false : { opacity: 0, y: 10 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-60px" }}
-      transition={{ duration: 0.4, delay: retraso, ease: "easeOut" }}
-    >
-      {children}
-    </motion.div>
-  );
+/** Contenedor de una sección. (Antes aparecía con un fundido; se quitó: el contenido se ve de una vez.) */
+export function Aparecer({ children, className = "" }: { children: ReactNode; className?: string; retraso?: number }) {
+  return <div className={className}>{children}</div>;
 }
 
-/** Número que cuenta hasta su valor cuando aparece en pantalla. */
+/** Cifra con formato colombiano. */
 export function NumeroAnimado({ valor, decimales = 0, sufijo = "", className = "" }: { valor: number; decimales?: number; sufijo?: string; className?: string }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const visto = useInView(ref, { once: true });
-  const reducir = useReducedMotion();
-  const [v, setV] = useState(reducir ? valor : 0);
-  useEffect(() => {
-    if (!visto || reducir) return;
-    const c = animate(0, valor, { duration: 1.4, ease: [0.2, 0.7, 0.2, 1], onUpdate: setV });
-    return () => c.stop();
-  }, [visto, valor, reducir]);
   return (
-    <span ref={ref} className={`num ${className}`}>
-      {v.toLocaleString("es-CO", { minimumFractionDigits: decimales, maximumFractionDigits: decimales })}
+    <span className={`num ${className}`}>
+      {valor.toLocaleString("es-CO", { minimumFractionDigits: decimales, maximumFractionDigits: decimales })}
       {sufijo}
     </span>
   );
 }
 
-/** Tarjeta con resplandor que sigue al cursor. */
 export function Tarjeta({ children, className = "" }: { children: ReactNode; className?: string }) {
-  const mover = (e: MouseEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.style.setProperty("--x", `${e.clientX - r.left}px`);
-    e.currentTarget.style.setProperty("--y", `${e.clientY - r.top}px`);
-  };
-  return <div onMouseMove={mover} className={`card card-hover resplandor ${className}`}>{children}</div>;
+  return <div className={`card ${className}`}>{children}</div>;
 }
 
-export function Encabezado({ eyebrow, titulo, children, centrado = false }: { eyebrow: string; titulo: ReactNode; children?: ReactNode; centrado?: boolean }) {
+export function Encabezado({ eyebrow, titulo, children, centrado = false }: { eyebrow?: string; titulo: ReactNode; children?: ReactNode; centrado?: boolean }) {
   return (
-    <Aparecer className={`max-w-3xl ${centrado ? "mx-auto text-center" : ""}`}>
-      <p className="eyebrow">{eyebrow}</p>
-      <h2 className="h-section mt-3">{titulo}</h2>
+    <div className={`max-w-3xl ${centrado ? "mx-auto text-center" : ""}`}>
+      {eyebrow && <p className="eyebrow mb-2">{eyebrow}</p>}
+      <h2 className="h-section">{titulo}</h2>
       {children && <div className="muted mt-4 text-[17px] leading-relaxed">{children}</div>}
-    </Aparecer>
+    </div>
   );
 }
 
@@ -72,7 +45,7 @@ export function EstadoConexion({ detallado = false }: { detallado?: boolean }) {
     <span className="inline-flex items-center gap-2 text-[13px] text-hueso/70" role="status" aria-live="polite">
       <span className={`inline-block h-2 w-2 rounded-full ${ok ? "bg-[#4DB37A]" : conexion === "conectando" ? "bg-[#E3C93B]" : "bg-hueso/30"}`} />
       {texto}
-      {detallado && ok && latenciaDatos !== null && <span className="text-hueso/45">· datos a {latenciaDatos.toFixed(1)} s</span>}
+      {detallado && ok && latenciaDatos !== null && <span className="text-hueso/55">· datos a {latenciaDatos.toFixed(1)} s</span>}
     </span>
   );
 }
@@ -81,7 +54,7 @@ export function Interruptor({ activo, onCambio, etiqueta, descripcion, icono }: 
   return (
     <button type="button" role="switch" aria-checked={activo} onClick={() => onCambio(!activo)}
       className="flex w-full items-center gap-4 rounded-md border border-borde p-4 text-left transition-colors hover:border-hueso/25">
-      <Icon nombre={icono} className={`h-6 w-6 shrink-0 ${activo ? "text-onda" : "text-hueso/45"}`} />
+      <Icon nombre={icono} className={`h-6 w-6 shrink-0 ${activo ? "text-onda" : "text-hueso/55"}`} />
       <span className="flex-1">
         <span className="block font-semibold">{etiqueta}</span>
         {descripcion && <span className="muted block text-[14px]">{descripcion}</span>}

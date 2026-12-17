@@ -18,3 +18,7 @@ salidas-web.json
 .clave-admin
 app/tsconfig.tsbuildinfo
 *.tsbuildinfo
+
+# notificaciones push
+.vapid.pem
+infra/capa_push/

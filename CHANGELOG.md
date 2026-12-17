@@ -2,6 +2,36 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Versión 1.0 (17 de diciembre)
+
+- **Notificaciones push con la app cerrada.** Al activar las alertas (o desde Ajustes) el teléfono pide permiso de
+  notificaciones. Cuando hay una alerta, una cancelación o un simulacro de la charla, llega una notificación con
+  vibración aunque SismoAlerta esté cerrada (Web Push con VAPID). Backend: tabla `sismoalerta-suscripciones`,
+  `POST /suscripcion` y la Lambda `Notificar`, que cifra cada aviso (RFC 8291, verificado con el vector del RFC) con una
+  capa de `cryptography` para ARM64. Una notificación por sismo, no por cada versión de la alerta.
+- **La sirena ya no aparece como música.** Se reproduce con Web Audio en vez de un reproductor, así el teléfono no
+  muestra controles multimedia en la barra de notificaciones. Si la app pasa a segundo plano, sigue sonando.
+- **Interacciones:** fundido cruzado entre páginas y pestañas, la magnitud y el lugar de un sismo «viajan» de la lista
+  a la ficha (elemento compartido), las estaciones cercanas al mouse crecen en el mapa (lupa) y, al pasar por una fila,
+  las demás se desenfocan. Todo respeta «reducir movimiento».
+
+- **Sismograma en vivo por estación.** En el monitor, «Ver sismograma» muestra los últimos 5 minutos de la señal real
+  de la estación (EarthScope, servicio FDSN), actualizados cada 20 s, con filtros y espectrograma. Durante la repetición
+  del 10 de agosto se ve el registro de ese día. Las estaciones del SGC sin señal pública muestran un aviso y, si existe,
+  su registro del 10 de agosto. Lector de miniSEED propio (Steim 1 y 2) probado contra ObsPy. Nueva ruta `GET /onda`
+  como respaldo cuando el navegador no puede pedir los datos directamente.
+- **Sonido sin «rearmar».** Quien activó las alertas no tiene que volver a hacerlo: se intenta dejar el sonido listo al
+  abrir la página y, si el navegador no lo permite, el primer toque lo arma en silencio. Si llega una alerta antes, la
+  pantalla de alerta ofrece «Toque para oír la alarma» y la sirena suena en ese momento.
+- **Simulador:** al volver a la pestaña con una simulación en curso, se retoma en el mismo segundo con su botón
+  «Detener». La repetición del 10 de agosto también se puede detener desde ahí.
+- **Sismos:** la lista vuelve arriba al cambiar un filtro; con el USGS y sin «Solo Colombia» se consultan los sismos de
+  todo el mundo; el navegador ya no intenta leer el SGC directamente (lo hace la API).
+- **Diseño:** sin animaciones de entrada, contadores animados, tarjetas con brillo, numeración decorativa ni íconos de
+  relleno; títulos descriptivos; textos pequeños con más contraste; la pista «dos dedos» va abajo y se oculta sola.
+- **Publicación:** títulos por página, imagen para compartir (Open Graph), `robots.txt`, `sitemap.xml`, enlace canónico;
+  privacidad actualizada (versión 4).
+
 ## Aviso a pantalla completa de la repetición (17 de diciembre)
 
 - Cuando el panel inicia la repetición del 10 de agosto, cada teléfono muestra un aviso a pantalla completa

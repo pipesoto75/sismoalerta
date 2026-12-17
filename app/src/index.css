@@ -21,8 +21,8 @@
 @layer components {
   .container-x { @apply mx-auto w-full max-w-6xl px-5; }
   /* antetítulo: rojo, en altas y bajas, con un filete corto delante (no mayúsculas espaciadas) */
-  .eyebrow { @apply inline-flex items-center gap-2 text-[13.5px] font-semibold text-magma before:h-px before:w-6 before:bg-magma; }
-  .eyebrow-onda { @apply inline-flex items-center gap-2 text-[13.5px] font-semibold text-onda before:h-px before:w-6 before:bg-onda; }
+  .eyebrow { @apply text-[13.5px] font-medium text-hueso/55; }
+  .eyebrow-onda { @apply text-[13px] text-hueso/55; }
   .h-hero { @apply font-display text-[clamp(2.3rem,5.6vw,4rem)] font-semibold leading-[1.02] tracking-[-0.025em]; }
   .h-section { @apply font-display text-[clamp(1.75rem,3.6vw,2.6rem)] font-semibold leading-[1.08] tracking-[-0.02em]; }
   .muted { @apply text-hueso/65; }
@@ -53,7 +53,7 @@
   .dato { @apply font-mono font-medium; }
   .control { @apply w-full accent-[#E5392B]; }
   .seccion { @apply border-b border-borde px-4 py-4; }
-  .titulo-seccion { @apply flex items-center justify-between text-[12.5px] font-semibold uppercase tracking-[0.06em] text-hueso/50; }
+  .titulo-seccion { @apply flex items-center justify-between gap-3 text-[13px] font-semibold text-hueso/60; }
 }
 
 .fondo-rejilla { background-image: none; }
@@ -76,3 +76,19 @@
 .sismograma .u-select { background: rgba(236, 236, 232, 0.08); }
 .sismograma .u-cursor-x { border-right: 1px dashed rgba(236, 236, 232, 0.35) !important; }
 .sismograma .u-cursor-y { display: none; }
+
+/* ---- transiciones (video «una web se siente»): fundido entre páginas, elemento compartido, desenfoque de foco ---- */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; animation-timing-function: ease-out; }
+::view-transition-group(sismo-mag), ::view-transition-group(sismo-lugar) { animation-duration: 320ms; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+::view-transition-old(sismo-lugar), ::view-transition-new(sismo-lugar) { height: 100%; width: auto; object-fit: none; object-position: left center; }
+
+/* foco: al pasar el mouse por una fila, las demás se desenfocan y el ojo va a la que está nítida */
+@media (hover: hover) and (pointer: fine) {
+  .foco-lista > * { transition: filter 160ms ease, opacity 160ms ease; }
+  .foco-lista:has(> :hover) > :not(:hover) { filter: blur(1.4px); opacity: .45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .foco-lista:has(> :hover) > :not(:hover) { filter: none; }
+}

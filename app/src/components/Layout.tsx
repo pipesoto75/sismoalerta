@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { NavLink, Link, useLocation } from "react-router-dom";
+import { NavLink, Link, useLocation, useNavigate } from "react-router-dom";
+import { transicion } from "../lib/transicion";
 import { useSismo } from "../hooks/SismoAlerta";
 import { AlertaPantalla } from "./AlertaPantalla";
 import { AvisoRepeticion } from "./AvisoRepeticion";
@@ -25,6 +26,8 @@ export function Layout({ children }: { children: ReactNode }) {
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [pathname]);
+  useTituloPagina();
+  useFundidoEntrePaginas();
   const presentacion = pathname === "/charla";
   const app = APP.includes(pathname);
   return (
@@ -39,7 +42,7 @@ export function Layout({ children }: { children: ReactNode }) {
       {!presentacion && <NavMovil />}
       {pathname !== "/admin" && !presentacion && <AvisoRepeticion />}
       {pathname !== "/admin" && <AlertaPantalla />}
-      {!presentacion && <AvisoUbicacion />}
+      {!presentacion && pathname !== "/admin" && <AvisoUbicacion />}
     </div>
   );
 }
@@ -73,12 +76,13 @@ function Cabecera() {
             <button type="button" onClick={activarAlertas} className="btn-alerta min-h-[36px] px-3 py-1.5 text-[13.5px]">
               <Icon nombre="volumen" className="h-4 w-4" />Activar alertas
             </button>
-          ) : !sonidoListo ? (
-            <button type="button" onClick={activarAlertas} className="btn-o min-h-[36px] whitespace-nowrap border-magma/60 px-3 py-1.5 text-[13px] text-magma">
-              <Icon nombre="volumen" className="h-4 w-4" /><span className="sm:hidden">Rearmar sonido</span><span className="hidden sm:inline">Toque para rearmar el sonido</span>
-            </button>
           ) : (
-            <span className="hidden items-center gap-1.5 text-[13px] text-hueso/60 sm:flex"><Icon nombre="volumen" className="h-4 w-4 text-[#4DB37A]" />Alertas activas</span>
+            // ya las activó una vez: no se le vuelve a pedir nada. Si el navegador todavía no deja sonar, el primer toque
+            // en cualquier parte arma el sonido en silencio (y la pantalla de alerta lo pide si llega un sismo antes)
+            <span className="hidden items-center gap-1.5 text-[13px] text-hueso/60 sm:flex"
+              title={sonidoListo ? "Las alertas sonarán en este dispositivo" : "El sonido queda listo con su primer toque en la página"}>
+              <Icon nombre="volumen" className={`h-4 w-4 ${sonidoListo ? "text-[#4DB37A]" : "text-hueso/55"}`} />Alertas activas
+            </span>
           )}
           <NavLink to="/ajustes" aria-label="Ajustes" className={({ isActive }) =>
             `hidden h-9 w-9 items-center justify-center rounded-md border transition-colors md:flex ${isActive ? "border-hueso/40 text-hueso" : "border-borde text-hueso/60 hover:text-hueso"}`}>
@@ -88,6 +92,41 @@ function Cabecera() {
       </div>
     </header>
   );
+}
+
+/** Título de la pestaña del navegador (y de Google) según la página. */
+const TITULOS: Record<string, string> = {
+  "/": "Monitor en vivo", "/sismos": "Sismos recientes", "/simulador": "Simulador de sismos", "/10-de-agosto": "10 de agosto de 2026",
+  "/como-funciona": "Cómo funciona", "/que-hacer": "Qué hacer en un sismo", "/ajustes": "Ajustes", "/privacidad": "Privacidad",
+  "/charla": "Charla", "/admin": "Panel",
+};
+/**
+ * Fundido cruzado entre páginas: cualquier enlace interno navega dentro de una transición del navegador, así la página
+ * vieja se desvanece mientras entra la nueva (en vez de un corte seco).
+ */
+function useFundidoEntrePaginas() {
+  const ir = useNavigate();
+  useEffect(() => {
+    const clic = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || a.target === "_blank" || a.hasAttribute("download") || a.origin !== location.origin) return;
+      const destino = a.pathname + a.search + a.hash;
+      if (a.pathname === location.pathname) return;
+      e.preventDefault();
+      transicion(() => ir(destino));
+    };
+    document.addEventListener("click", clic, true);
+    return () => document.removeEventListener("click", clic, true);
+  }, [ir]);
+}
+
+export function useTituloPagina() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const t = TITULOS[pathname];
+    document.title = t ? `${t} · SismoAlerta` : "Página no encontrada · SismoAlerta";
+  }, [pathname]);
 }
 
 function NavMovil() {
@@ -188,7 +227,7 @@ function Pie() {
             Prototipo académico de alerta sísmica temprana, construido en AWS con datos reales de la red del Servicio
             Geológico Colombiano. Nació en Pereira, después del sismo del 10 de agosto de 2026.
           </p>
-          <p className="mt-4 text-[13.5px] text-hueso/45">No es un sistema oficial. La información oficial es la del SGC y la UNGRD.</p>
+          <p className="mt-4 text-[13.5px] text-hueso/55">No es un sistema oficial. La información oficial es la del SGC y la UNGRD.</p>
         </div>
         <div>
           <p className="label">Explorar</p>

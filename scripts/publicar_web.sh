@@ -26,6 +26,19 @@ for r in csv.DictReader(open("datos/vivo/estaciones_vivo.csv", encoding="utf-8")
         est.append({"id": k, "red": r["red"], "lat": round(float(r["lat"]), 4), "lon": round(float(r["lon"]), 4)}); ya.add(k); n += 1
 json.dump(est, open(ruta, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print(f"Mapa: {n} estaciones en vivo nuevas agregadas ({len(est)} en total)")
+# canal y sensibilidad de las estaciones con datos públicos en EarthScope: el visor de sismogramas en vivo los pide
+# directo desde el navegador al servicio FDSN de EarthScope
+vivo = {}
+for r in csv.DictReader(open("datos/vivo/estaciones_vivo.csv", encoding="utf-8")):
+    if "earthscope" not in (r.get("fuente", "") + r.get("servidor", "")).lower():
+        continue
+    try:
+        sens = float(r.get("sensibilidad") or 0)
+    except ValueError:
+        sens = 0
+    vivo[f"{r['red']}.{r['estacion']}"] = {"canal": r["canal"], "sens": sens, "sitio": (r.get("sitio") or "")[:60]}
+json.dump(vivo, open("app/src/data/vivo.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+print(f"Sismogramas en vivo: {len(vivo)} estaciones con datos públicos")
 PY
 fi
 
@@ -33,14 +46,16 @@ echo "== Construyendo la app"
 cd app
 npm ci --no-audit --no-fund
 npm test
-VITE_WS_URL="$WS" VITE_API_URL="$API" npm run build
+VAPID="$(cat ../.vapid-publica 2>/dev/null || true)"
+[ -n "$VAPID" ] || echo "Aviso: sin .vapid-publica las notificaciones push quedan apagadas (corra bash scripts/notificaciones.sh)"
+VITE_WS_URL="$WS" VITE_API_URL="$API" VITE_VAPID_PUBLICA="$VAPID" npm run build
 rm -f web.zip
 python3 -c "import shutil; shutil.make_archive('web', 'zip', 'dist')"
 cd ..
 
 APP_ID="$(python3 -c "import json;print(json.load(open('salidas-web.json'))['appId'])" 2>/dev/null || true)"
 # las rutas de React (/10-de-agosto, /charla...) se sirven con index.html; los archivos (sirena .mp3, sismogramas .bin) no
-REGLAS='[{"source":"</^[^.]+$|\\.(?!(css|gif|ico|jpg|jpeg|js|png|txt|svg|woff|woff2|ttf|map|json|webmanifest|webp|mp3|bin)$)([^.]+$)/>","target":"/index.html","status":"200"}]'
+REGLAS='[{"source":"</^[^.]+$|\\.(?!(css|gif|ico|jpg|jpeg|js|png|txt|svg|woff|woff2|ttf|map|json|webmanifest|webp|mp3|bin|xml)$)([^.]+$)/>","target":"/index.html","status":"200"}]'
 if [ -n "$APP_ID" ]; then
   aws amplify update-app --region "$REGION" --app-id "$APP_ID" --custom-rules "$REGLAS" > /dev/null
 fi

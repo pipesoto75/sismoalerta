@@ -8,7 +8,7 @@ import { CIUDADES } from "../lib/tipos";
 import { Icon } from "../components/Icon";
 import { MapaMonitor } from "../components/MapaMonitor";
 import { Hoja, useEsMovil, type Posicion as PosHoja } from "../components/Hoja";
-const Sismograma = lazy(() => import("../components/Sismograma").then((m) => ({ default: m.Sismograma })));
+const VisorEstacion = lazy(() => import("../components/VisorEstacion").then((m) => ({ default: m.VisorEstacion })));
 import { fmt, nombreLugar } from "../components/ui";
 import { fechaCol, horaCol } from "../lib/repeticion";
 import diezago from "../data/diezago.json";
@@ -56,9 +56,9 @@ export default function Monitor() {
       onSismograma={setSis} titulo="Monitor en vivo de las estaciones sismológicas de Colombia" />
   );
   const visor = sis && (
-    <div className="fixed inset-0 z-50 border-borde lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-auto lg:z-20 lg:h-[min(470px,70%)] lg:border-t">
+    <div className="fixed inset-0 z-[55] border-borde lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-auto lg:z-20 lg:h-[min(470px,70%)] lg:border-t">
       <Suspense fallback={<div className="flex h-full items-center justify-center bg-noche text-[14px] text-hueso/50">Cargando el sismograma…</div>}>
-        <Sismograma id={sis} t={tSis} onCerrar={() => setSis(null)} />
+        <VisorEstacion id={sis} t={tSis} repeticion={!!s.escenario?.repeticion} onCerrar={() => setSis(null)} />
       </Suspense>
     </div>
   );
@@ -201,10 +201,10 @@ function MasIntensas({ mmi, pga, onElegir }: { mmi: Record<string, number>; pga:
   const top = Object.entries(mmi).sort((a, b) => b[1] - a[1]).slice(0, 6);
   return (
     <div className="seccion">
-      <p className="titulo-seccion"><span>Estaciones más intensas</span><span className="normal-case tracking-normal">toque para ver el sismograma</span></p>
+      <p className="titulo-seccion"><span>Estaciones más intensas</span></p>
       {top.length ? (
         <table className="mt-2 w-full text-[13.5px]">
-          <tbody>
+          <tbody className="foco-lista">
             {top.map(([id, m]) => (
               <tr key={id} onClick={() => onElegir(id)} title="Ver sismograma" className="cursor-pointer border-b border-borde/60 last:border-0 hover:bg-hueso/[0.04]">
                 <td className="w-10 py-1.5"><span className="inline-block w-8 rounded-sm py-px text-center font-mono text-[12px] font-semibold text-[#0B0D10]" style={{ background: colorIntensidad(m) }}>{grado(m).romano}</span></td>
@@ -215,7 +215,7 @@ function MasIntensas({ mmi, pga, onElegir }: { mmi: Record<string, number>; pga:
           </tbody>
         </table>
       ) : (
-        <p className="mt-2 text-[13.5px] text-hueso/50">Ninguna estación registra movimiento perceptible (intensidad II o más).</p>
+        <p className="mt-2 text-[13.5px] text-hueso/50">Ninguna estación registra movimiento perceptible (intensidad II o más). Toque una estación del mapa para ver su señal.</p>
       )}
     </div>
   );
@@ -271,17 +271,17 @@ function PanelPga({ mmi, pga }: { mmi: Record<string, number>; pga: Record<strin
         <div className="bg-noche px-2.5 py-2">
           <p className="text-[11.5px] text-hueso/50">Máximo</p>
           <p className="dato text-[20px] leading-tight" style={{ color: top ? colorMax : undefined }}>{top ? fmt(top[1], top[1] >= 100 ? 0 : 1) : "–"}</p>
-          <p className="truncate font-mono text-[11.5px] text-hueso/45">{top ? top[0] : "sin movimiento"}</p>
+          <p className="truncate font-mono text-[11.5px] text-hueso/55">{top ? top[0] : "en calma"}</p>
         </div>
         <div className="bg-noche px-2.5 py-2">
           <p className="text-[11.5px] text-hueso/50">Promedio</p>
           <p className="dato text-[20px] leading-tight">{moviendose.length ? fmt(prom, prom >= 100 ? 0 : 1) : "–"}</p>
-          <p className="text-[11.5px] text-hueso/45">{moviendose.length} estaciones</p>
+          <p className="text-[11.5px] text-hueso/55">{moviendose.length} estaciones</p>
         </div>
         <div className="bg-noche px-2.5 py-2">
           <p className="text-[11.5px] text-hueso/50">Sobre 10 gal</p>
           <p className="dato text-[20px] leading-tight">{fuertes}</p>
-          <p className="text-[11.5px] text-hueso/45">estaciones</p>
+          <p className="text-[11.5px] text-hueso/55">estaciones</p>
         </div>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="mt-3 h-[86px] w-full" role="img" aria-label="PGA máximo y promedio de la red en los últimos dos minutos">

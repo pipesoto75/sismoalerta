@@ -162,11 +162,11 @@ export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: stri
 
   return (
     <div className="flex h-full flex-col bg-noche">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-borde px-4 py-2.5">
+      <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-borde py-2.5 pl-4 pr-14 sm:pr-4">
         <div className="mr-auto min-w-0">
           <p className="flex items-baseline gap-2"><span className="font-mono text-[15px] font-medium">{id}</span>
             {meta && <span className="truncate text-[13px] text-hueso/55">{meta.canal} · {meta.tipo} · a {fmt(meta.dist_km, 0)} km del epicentro</span>}</p>
-          <p className="text-[12px] text-hueso/45">Registro real del 10 de agosto de 2026 · componente vertical · {traza ? `${traza.fs} muestras/s` : "cargando…"}</p>
+          <p className="text-[12px] text-hueso/55">Registro real del 10 de agosto de 2026 · componente vertical · {traza ? `${traza.fs} muestras/s` : "cargando…"}</p>
         </div>
         <div className="flex items-center gap-1 text-[12.5px]" role="group" aria-label="Filtro">
           {([["crudo", "Sin filtro"], ["altos", "> 1 Hz"], ["banda", "1–10 Hz"]] as const).map(([k, txt]) => (
@@ -176,7 +176,7 @@ export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: stri
         </div>
         <label className="flex items-center gap-1.5 text-[12.5px] text-hueso/70"><input type="checkbox" checked={verEspectro} onChange={(e) => setVerEspectro(e.target.checked)} className="accent-[#E5392B]" />Espectrograma</label>
         {t !== null && crecer && <label className="flex items-center gap-1.5 text-[12.5px] text-hueso/70"><input type="checkbox" checked={seguir} onChange={(e) => setSeguir(e.target.checked)} className="accent-[#E5392B]" />Seguir en vivo</label>}
-        {onCerrar && <button type="button" onClick={onCerrar} className="flex h-8 w-8 items-center justify-center rounded-md border border-borde text-hueso/60 hover:text-hueso" aria-label="Cerrar sismograma">✕</button>}
+        {onCerrar && <button type="button" onClick={onCerrar} className="absolute right-3 top-2.5 flex h-9 w-9 items-center justify-center rounded-md border border-borde text-hueso/60 hover:text-hueso sm:static sm:h-8 sm:w-8" aria-label="Cerrar sismograma">✕</button>}
       </div>
       <div className="delgado min-h-0 flex-1 overflow-y-auto px-2 pt-1">
         {error && <p className="p-4 text-[13.5px] text-magma">No se pudo cargar el registro de esta estación.</p>}
@@ -191,10 +191,10 @@ export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: stri
             ))}
             <span>Pico <span className="font-mono text-hueso/85">{stats.max >= 1e6 ? `${(stats.max / 1e6).toFixed(2)} M` : `${(stats.max / 1e3).toFixed(1)} k`} cuentas</span> a <span className="font-mono text-hueso/85">{stats.tmax >= 0 ? "+" : ""}{fmt(stats.tmax, 1)} s</span></span>
             <span>Señal/ruido <span className="font-mono text-hueso/85">{stats.snr >= 1000 ? "> 1000" : fmt(stats.snr, 0)}</span></span>
-            <span className="ml-auto text-hueso/40">Arrastre para acercar · doble clic para ver todo</span>
+            <span className="ml-auto text-hueso/55">Arrastre para acercar · doble clic para ver todo</span>
           </div>
         )}
-        <p className="px-2 pb-3 text-[11.5px] text-hueso/40">Amplitud en cuentas del digitalizador, sin corregir por la respuesta del instrumento{meta?.tipo === "Acelerógrafo" ? " (este equipo mide aceleración)" : " (este equipo mide velocidad)"}. Datos: Red Sismológica Nacional de Colombia (SGC).</p>
+        <p className="px-2 pb-3 text-[11.5px] text-hueso/55">Amplitud en cuentas del digitalizador, sin corregir por la respuesta del instrumento{meta?.tipo === "Acelerógrafo" ? " (este equipo mide aceleración)" : " (este equipo mide velocidad)"}. Datos: Red Sismológica Nacional de Colombia (SGC).</p>
       </div>
     </div>
   );

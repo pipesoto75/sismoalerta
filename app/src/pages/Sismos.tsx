@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { URL_API, useSismo } from "../hooks/SismoAlerta";
 import { MapaMonitor, colorProfundidad, RANGOS_PROFUNDIDAD } from "../components/MapaMonitor";
@@ -6,9 +6,10 @@ import { Hoja, useEsMovil, type Posicion as PosHoja } from "../components/Hoja";
 import { Icon } from "../components/Icon";
 import { fmt } from "../components/ui";
 import { distanciaGrados, KM_POR_GRADO } from "../lib/tiempos";
-import { catalogoSgc, type SismoCatalogo } from "../lib/catalogoSgc";
+import type { SismoCatalogo } from "../lib/catalogoSgc";
 import { catalogoUsgs } from "../lib/catalogoUsgs";
 import { LIMITES } from "../lib/lugares";
+import { transicion } from "../lib/transicion";
 
 import { geoContains } from "d3-geo";
 import type { Feature } from "geojson";
@@ -51,9 +52,22 @@ export default function Sismos() {
   /** «auto»: SGC si responde, si no EMSC y luego USGS. «usgs»: solo el catálogo del USGS (se filtra a Colombia). */
   const [fuente, setFuente] = useState<"auto" | "usgs">("auto");
 
+  // el USGS sin «Solo Colombia» se consulta para todo el planeta (la lista los muestra; el mapa, solo la región)
+  const mundial = fuente === "usgs" && !soloColombia;
+
+  // al cambiar cualquier filtro, la lista vuelve al principio (si no, queda un espacio vacío donde estaba el scroll)
+  const inicioLista = useRef<HTMLDivElement>(null);
+  const primeraVez = useRef(true);
+  useEffect(() => {
+    if (primeraVez.current) { primeraVez.current = false; return; }
+    let el = inicioLista.current?.parentElement ?? null;
+    while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+    el?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [dias, mmin, fuente, soloColombia]);
+
   useEffect(() => {
     let vivo = true;
-    const clave = `sismoalerta.catalogo.${fuente}.${dias}.${mmin}`;
+    const clave = `sismoalerta.catalogo.${fuente}${mundial ? ".mundo" : ""}.${dias}.${mmin}`;
     let guardado: Catalogo | null = null;
     try { const c = JSON.parse(localStorage.getItem(clave) ?? "null"); if (c?.sismos) guardado = c; } catch { /* nada guardado */ }
     setCat(guardado);                       // al cambiar de fuente no se queda mostrando la lista de la otra
@@ -74,17 +88,6 @@ export default function Sismos() {
     };
     const traerUnaVez = async () => {
       setCargando(true);
-      // 1) directo del SGC desde este navegador (desde la nube el SGC responde 403)
-      if (fuente === "auto") try {
-        const ctl = new AbortController();
-        const plazo = setTimeout(() => ctl.abort(), 9000);
-        const sismos = await catalogoSgc(dias, mmin, ctl.signal).finally(() => clearTimeout(plazo));
-        if (!vivo) return;
-        const d: Catalogo = { fuente: "Servicio Geológico Colombiano", actualizado: Date.now() / 1000, dias, mmin, sismos };
-        setCat(d); setError(null); setCargando(false);
-        try { localStorage.setItem(clave, JSON.stringify(d)); } catch { /* lleno o privado */ }
-        return;
-      } catch { /* sigue con la API propia */ }
       const guardar = (d: Catalogo) => {
         fallos = 0;
         setCat(d); setError(null);
@@ -93,12 +96,12 @@ export default function Sismos() {
       const usgs = async (nombre: string) => {
         const ctl = new AbortController();
         const plazo = setTimeout(() => ctl.abort(), 12000);
-        const sismos = await catalogoUsgs(dias, mmin, ctl.signal).finally(() => clearTimeout(plazo));
+        const sismos = await catalogoUsgs(dias, mmin, ctl.signal, mundial).finally(() => clearTimeout(plazo));
         if (vivo) guardar({ fuente: nombre, actualizado: Date.now() / 1000, dias, mmin, sismos });
       };
       // USGS: directo desde el navegador (no depende de la API propia)
       if (fuente === "usgs") {
-        try { await usgs("USGS"); }
+        try { await usgs(mundial ? "USGS (todo el mundo)" : "USGS"); }
         catch { fallo("El USGS no respondió. Se muestra lo último guardado, si hay."); }
         finally { if (vivo) setCargando(false); }
         return;
@@ -106,7 +109,10 @@ export default function Sismos() {
       // 2) la API de SismoAlerta (SGC); si falla, el USGS directo como respaldo
       try {
         if (!URL_API) throw new Error("sin API");
-        const r = await fetch(`${URL_API.replace(/\/$/, "")}/sismos?dias=${dias}&mmin=${mmin}&fuente=${fuente}`);
+        const ctl = new AbortController();
+        const plazo = setTimeout(() => ctl.abort(), 20000);
+        const r = await fetch(`${URL_API.replace(/\/$/, "")}/sismos?dias=${dias}&mmin=${mmin}&fuente=${fuente}`, { signal: ctl.signal })
+          .finally(() => clearTimeout(plazo));
         if (!r.ok) throw new Error(String(r.status));
         const d = (await r.json()) as Catalogo;
         if (!vivo) return;
@@ -129,13 +135,27 @@ export default function Sismos() {
       document.removeEventListener("visibilitychange", alVolver);
       window.removeEventListener("online", enLinea);
     };
-  }, [dias, mmin, fuente]);
+  }, [dias, mmin, fuente, mundial]);
 
   /** Dentro de la región que cubren el mapa, las estaciones y el simulador (Colombia y alrededores). */
   const enRegion = (q: { lat: number; lon: number }) =>
     q.lat >= LIMITES.lat[0] && q.lat <= LIMITES.lat[1] && q.lon >= LIMITES.lon[0] && q.lon <= LIMITES.lon[1];
   const lista = useMemo(() => (cat?.sismos ?? []).filter((q) => !soloColombia || enColombia(q)), [cat, soloColombia]);
   const sel = lista.find((x) => x.id === elegido) ?? null;
+  // la magnitud y el nombre del sismo «viajan» de la fila de la lista a la ficha (elemento compartido)
+  const elegirDesdeLista = (id: string, fila: HTMLElement) => {
+    // (si ya hay una ficha abierta, ella tiene esos nombres: entonces solo hay fundido, para no repetir nombres)
+    const mag = elegido ? null : fila.querySelector<HTMLElement>("[data-vt=mag]");
+    const lugar = elegido ? null : fila.querySelector<HTMLElement>("[data-vt=lugar]");
+    if (mag) mag.style.viewTransitionName = "sismo-mag";
+    if (lugar) lugar.style.viewTransitionName = "sismo-lugar";
+    transicion(() => {
+      if (mag) mag.style.viewTransitionName = "";
+      if (lugar) lugar.style.viewTransitionName = "";
+      setElegido(id);
+      if (movil) setHoja("baja");
+    });
+  };
   // los sismos lejanos (México, China…) salen en la lista pero no en el mapa, que solo cubre la región
   const enMapa = useMemo(() => lista.filter(enRegion), [lista]); // eslint-disable-line react-hooks/exhaustive-deps
   const selLejano = !!sel && !enRegion(sel);
@@ -181,7 +201,7 @@ export default function Sismos() {
   const resumen = (
     <div className="space-y-3 px-4 pb-3">
       <div className="flex items-baseline justify-between gap-3">
-        <p className="text-[16px] font-semibold">Sismos en Colombia</p>
+        <p className="text-[16px] font-semibold">{soloColombia ? "Sismos en Colombia" : "Sismos recientes"}</p>
         <p className="text-[12.5px] text-hueso/55">{cargando ? "Actualizando…" : stats ? `${stats.n} sismos` : ""}</p>
       </div>
       {filtros}
@@ -191,9 +211,9 @@ export default function Sismos() {
   const ficha = sel && (
     <div className="absolute inset-x-3 top-3 z-20 rounded-md border border-borde bg-noche/95 p-3 shadow-lg sm:left-3 sm:right-auto sm:w-[380px]">
       <div className="flex items-start gap-3">
-        <Magnitud m={sel.mag} prof={sel.prof} grande />
+        <span style={{ viewTransitionName: "sismo-mag" }}><Magnitud m={sel.mag} prof={sel.prof} grande /></span>
         <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-semibold leading-snug">{sel.lugar || "Sin nombre de lugar"}</p>
+          <p className="w-fit text-[15px] font-semibold leading-snug" style={{ viewTransitionName: "sismo-lugar" }}>{sel.lugar || "Sin nombre de lugar"}</p>
           <p className="text-[13px] text-hueso/60">{FECHA.format(new Date(sel.t * 1000))} · {hace(s.ahora - sel.t)}</p>
         </div>
         <button type="button" onClick={() => setElegido(null)} className="text-hueso/50 hover:text-hueso" aria-label="Cerrar">✕</button>
@@ -217,7 +237,7 @@ export default function Sismos() {
             <figure className="shrink-0 text-center">
               <img src={sel.mecanismo} alt="Mecanismo focal (pelota de playa) calculado por el SGC" className="h-16 w-16 rounded-full bg-white p-0.5" loading="lazy" referrerPolicy="no-referrer"
                 onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }} />
-              <figcaption className="mt-1 text-[11px] text-hueso/45">Mecanismo focal</figcaption>
+              <figcaption className="mt-1 text-[11px] text-hueso/55">Mecanismo focal</figcaption>
             </figure>
           )}
         </div>
@@ -235,7 +255,7 @@ export default function Sismos() {
   );
 
   const detalle = (
-    <div className="space-y-4 p-4">
+    <div ref={inicioLista} className="space-y-4 p-4">
       {error && <p className="rounded-md border border-magma/40 bg-magma/[0.06] px-3 py-2 text-[13px] text-hueso/80">{error}</p>}
       {stats && (
         <div className="grid grid-cols-3 gap-2">
@@ -244,14 +264,14 @@ export default function Sismos() {
           <Cifra k="Superficiales" v={`${Math.round((100 * stats.sup) / stats.n)} %`} sub="menos de 70 km" />
         </div>
       )}
-      <ul className="divide-y divide-borde/70">
+      <ul className="foco-lista divide-y divide-borde/70">
         {lista.map((q) => (
           <li key={q.id}>
-            <button type="button" onClick={() => { setElegido(q.id); if (movil) setHoja("baja"); }} aria-pressed={q.id === elegido}
+            <button type="button" onClick={(ev) => elegirDesdeLista(q.id, ev.currentTarget)} aria-pressed={q.id === elegido}
               className={`flex w-full items-center gap-3 py-2.5 text-left ${q.id === elegido ? "bg-hueso/[0.05]" : "hover:bg-hueso/[0.03]"}`}>
-              <Magnitud m={q.mag} prof={q.prof} />
+              <span data-vt="mag"><Magnitud m={q.mag} prof={q.prof} /></span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14.5px]">{q.lugar || "Sin nombre de lugar"}</span>
+                <span data-vt="lugar" className="block w-fit max-w-full truncate text-[14.5px]">{q.lugar || "Sin nombre de lugar"}</span>
                 <span className="block text-[12.5px] text-hueso/50">{hace(s.ahora - q.t)} · {fmt(q.prof, 0)} km de profundidad{!enRegion(q) && " · fuera del mapa"}</span>
               </span>
             </button>
@@ -266,10 +286,10 @@ export default function Sismos() {
             <li key={r.txt} className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-full" style={{ background: colorProfundidad(r.km) }} />{r.txt}</li>
           ))}
         </ul>
-        <p className="mt-2 text-[12.5px] text-hueso/45">El tamaño del círculo crece con la magnitud.</p>
+        <p className="mt-2 text-[12.5px] text-hueso/55">El tamaño del círculo crece con la magnitud.</p>
       </div>
       {cat && (
-        <p className="text-[12px] leading-snug text-hueso/45">
+        <p className="text-[12px] leading-snug text-hueso/55">
           Fuente: {cat.fuente}{cat.fuente === "Servicio Geológico Colombiano" ? " (feeds públicas de su página de sismos)" : ""}.{dias > 5 && cat.fuente === "Servicio Geológico Colombiano" && " Para más de 5 días el SGC publica solo los sismos destacados."}{!cat.fuente.startsWith("Servicio") && (cat.sismos.some((q) => /^SGC/i.test(q.agencia ?? ""))
             ? ` ${cat.sismos.filter((q) => /^SGC/i.test(q.agencia ?? "")).length} de ${cat.sismos.length} sismos los calculó el SGC y los reenvió al EMSC; los demás son de otras agencias.`
             : ` Las magnitudes y lugares del ${cat.fuente.split(" ")[0]} pueden diferir de los del SGC.`)} Localizaciones y magnitudes preliminares: pueden cambiar cuando el SGC las revisa. Se actualiza cada minuto
@@ -297,7 +317,7 @@ export default function Sismos() {
       <aside className="delgado w-[420px] shrink-0 overflow-y-auto border-r border-borde">
         <div className="space-y-3 border-b border-borde p-4">
           <p className="eyebrow">Catálogo</p>
-          <h1 className="text-[22px] leading-tight">Sismos recientes en Colombia</h1>
+          <h1 className="text-[22px] leading-tight">{soloColombia ? "Sismos recientes en Colombia" : "Sismos recientes"}</h1>
           {filtros}
         </div>
         {detalle}
@@ -319,7 +339,7 @@ function Cifra({ k, v, sub }: { k: string; v: string; sub?: string }) {
     <div className="rounded-md border border-borde p-2.5">
       <p className="text-[11.5px] text-hueso/50">{k}</p>
       <p className="dato mt-0.5 text-[19px] leading-tight">{v}</p>
-      {sub && <p className="truncate text-[11.5px] text-hueso/45">{sub}</p>}
+      {sub && <p className="truncate text-[11.5px] text-hueso/55">{sub}</p>}
     </div>
   );
 }

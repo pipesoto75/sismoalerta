@@ -130,8 +130,8 @@ function Contenido({ a }: { a: Alerta }) {
               );
             })}
           </div>
-          {!s.alertasActivas && (
-            <button type="button" onClick={s.activarAlertas} className="btn mt-3 w-full"><Icon nombre="volumen" />Activar sonido en este teléfono</button>
+          {(!s.alertasActivas || !s.sonidoListo) && (
+            <button type="button" onClick={s.activarAlertas} className="btn mt-3 w-full"><Icon nombre="volumen" />{s.alertasActivas ? "Toque para oír la alarma" : "Activar sonido en este teléfono"}</button>
           )}
         </div>
         <div className="overflow-hidden rounded-lg border border-borde">
@@ -139,7 +139,7 @@ function Contenido({ a }: { a: Alerta }) {
             epicentro={a.fase === "confirmada" ? a : null} usuario={s.ubicacion} ciudadDestacada={s.prefs.ciudad} controles={false}
             titulo="Mapa del Eje Cafetero con el sismo en curso" />
         </div>
-        <p className="text-[12.5px] text-hueso/45 lg:col-span-2">
+        <p className="text-[12.5px] text-hueso/55 lg:col-span-2">
           Prototipo académico, no oficial. La información oficial es la del Servicio Geológico Colombiano y la UNGRD.
           Alerta {a.id} v{a.version} · llegó {fmt(a.retrasoS, 2)} s después de publicada.
         </p>

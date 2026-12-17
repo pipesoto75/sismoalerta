@@ -105,7 +105,7 @@ export default function DiezAgosto() {
       <section className="container-x pb-8 pt-10 md:pt-14">
         <Aparecer>
           <p className="eyebrow">Reconstrucción con datos reales</p>
-          <h1 className="h-hero mt-4 max-w-4xl">10 de agosto de 2026, {EV.hora_local.slice(0, 5)}.</h1>
+          <h1 className="h-hero mt-2 max-w-4xl">10 de agosto de 2026, {EV.hora_local.slice(0, 5)}</h1>
           <p className="muted mt-5 max-w-3xl text-[18px]">
             Magnitud {fmt(EV.magnitud)}, epicentro bajo Risaralda, a {Math.round(EV.prof_km)} km de profundidad (USGS). Esta es la
             señal de las 137 estaciones procesada por SismoAlerta al ritmo de la nube: cinco ciclos por segundo y un segundo de
@@ -182,7 +182,7 @@ export default function DiezAgosto() {
           </div>
 
           <div className="panel p-4">
-            <div className="flex items-center justify-between"><p className="label">Más intensas ahora</p><span className="font-mono text-[12px] text-hueso/40">registro real</span></div>
+            <div className="flex items-center justify-between"><p className="label">Más intensas ahora</p><span className="font-mono text-[12px] text-hueso/55">registro real</span></div>
             <ul className="mt-3 space-y-1.5">
               {Object.entries(mmiAhora).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, m]) => (
                 <li key={id} className="flex items-center gap-3 text-[14px]">
@@ -205,7 +205,7 @@ export default function DiezAgosto() {
                     <button type="button" onClick={() => { setJugando(false); setT(Math.max(T_MIN, h.t)); }}
                       className={`flex w-full items-start gap-3 rounded-lg px-2 py-1.5 text-left text-[13.5px] transition hover:bg-hueso/5 ${actual ? "bg-hueso/5" : ""}`}>
                       <span className={`dato w-14 shrink-0 text-right ${pasado ? (h.tipo === "s" ? "text-magma" : h.tipo === "p" ? "text-onda" : "text-hueso") : "text-hueso/30"}`}>{fmt(h.t)} s</span>
-                      <span className={pasado ? "text-hueso" : "text-hueso/40"}>{h.txt}</span>
+                      <span className={pasado ? "text-hueso" : "text-hueso/55"}>{h.txt}</span>
                     </button>
                   </li>
                 );

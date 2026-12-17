@@ -3,7 +3,8 @@ import { leerMensaje } from "../lib/mensajes";
 import { agregarVersion, alertaPrincipal, sinSimulacros, estadoInicial, limpiar, segundosParaS, type EstadoAlertas } from "../lib/alerta";
 import { Reloj } from "../lib/reloj";
 import { mensajesSimulados, reproducir, type VersionGrabada } from "../lib/simulacion";
-import { activarAudio, audioActivo, detenerSirenaMp3, hablar, mantenerPantalla, sirenaMp3, vibrar } from "../lib/sonido";
+import { activarNotificaciones } from "../lib/notificaciones";
+import { activarAudio, audioActivo, intentarAudioSinToque, detenerSirenaMp3, hablar, mantenerPantalla, sirenaMp3, vibrar } from "../lib/sonido";
 import { CIUDADES, type Alerta, type Lugar, type MensajeSismo } from "../lib/tipos";
 import { dentroDeColombia, paraPanel, redondear, type Posicion } from "../lib/ubicacion";
 import type { Escenario } from "../lib/escenario";
@@ -268,10 +269,10 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
   }, [enMovimiento]);
 
   // Sirena (MP3), vibración y voz
-  const anunciado = useRef<Record<string, { fase: string; llego: boolean; ultimoSeg: number }>>({});
+  const anunciado = useRef<Record<string, { fase: string; llego: boolean; ultimoSeg: number; sono: boolean }>>({});
   useEffect(() => {
     if (!alerta) return;
-    const reg = (anunciado.current[alerta.id] ??= { fase: "", llego: false, ultimoSeg: Infinity });
+    const reg = (anunciado.current[alerta.id] ??= { fase: "", llego: false, ultimoSeg: Infinity, sono: false });
     const seg = segundosParaS(alerta, prefs.ciudad, ahora);
     if (reg.fase !== alerta.fase) {
       const primera = reg.fase === "";
@@ -282,7 +283,7 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (primera) {
-        if (prefs.sonido && audioActivo()) sirenaMp3();
+        if (prefs.sonido && audioActivo()) { sirenaMp3(); reg.sono = true; }
         if (prefs.vibracion) vibrar([500, 150, 500, 150, 900]);
       }
     }
@@ -302,6 +303,12 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     if (alerta && minimizada && minimizada !== alerta.id) minimizar(null);
   }, [alerta, minimizada]);
   useEffect(() => { if (!alerta) detenerSirenaMp3(); }, [alerta]);
+  // la alerta llegó con el audio bloqueado: en cuanto la persona toca la pantalla, suena la sirena
+  useEffect(() => {
+    if (!sonidoListo || !alerta || alerta.fase === "cancelada" || !prefs.sonido) return;
+    const reg = anunciado.current[alerta.id];
+    if (reg && !reg.sono) { reg.sono = true; sirenaMp3(); }
+  }, [sonidoListo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ubicación: se pide sola al abrir la página; el navegador muestra su propio permiso
   const pedirUbicacion = useCallback(() => {
@@ -377,15 +384,19 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     try { localStorage.setItem("sismoalerta.activas", ok ? "1" : "0"); } catch { /* modo privado */ }
     setPantalla(await mantenerPantalla());
     if (prefs.vibracion) vibrar(60);
+    // en el mismo toque se piden las notificaciones (para avisar con la app cerrada), solo si nunca se preguntó
+    if (typeof Notification !== "undefined" && Notification.permission === "default") void activarNotificaciones().catch(() => {});
     if (!ubicacionRef.current) pedirUbicacion();
   }, [prefs.vibracion, pedirUbicacion]);
 
-  // si ya las había activado antes, el primer toque (o tecla) vuelve a armar el sonido y la pantalla encendida
+  // si ya las había activado antes: se intenta dejar el sonido listo sin tocar nada; si el navegador no lo permite,
+  // el primer toque (o tecla) en cualquier parte lo arma en silencio, sin pedirle nada a la persona
   useEffect(() => {
     if (!alertasActivas) return;
+    void intentarAudioSinToque().then((ok) => { if (ok) setSonidoListo(true); });
     const armar = async () => {
       quitar();
-      setSonidoListo(await activarAudio());
+      setSonidoListo(await activarAudio(false));
       setPantalla(await mantenerPantalla());
     };
     const quitar = () => ["pointerdown", "keydown", "touchend"].forEach((e) => window.removeEventListener(e, armar, true));

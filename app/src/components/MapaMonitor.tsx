@@ -1,3 +1,4 @@
+import { tieneDatosVivo } from "../lib/vivoSismograma";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { geoCircle, geoMercator, geoPath } from "d3-geo";
 import { select } from "d3-selection";
@@ -89,9 +90,13 @@ export function MapaMonitor({
   const [tam, setTam] = useState({ w: 800, h: 900 });
   const [zt, setZt] = useState<ZoomTransform>(zoomIdentity);
   const [cursor, setCursor] = useState<Punto | null>(null);
+  // lupa: con el mouse, las estaciones cercanas al puntero crecen (más cuanto más cerca), como el dock de un Mac
+  const [lupa, setLupa] = useState<[number, number] | null>(null);
   const [ficha, setFicha] = useState<string | null>(null);
   const [verConv, setVerConv] = useState(convenciones === true && !(typeof window !== "undefined" && window.innerWidth < 640));
   const tactil = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+  const [pista, setPista] = useState(true);
+  useEffect(() => { const x = setTimeout(() => setPista(false), 5000); return () => clearTimeout(x); }, []);
 
   useEffect(() => {
     const el = caja.current;
@@ -179,7 +184,11 @@ export function MapaMonitor({
     <div ref={caja} className={`relative overflow-hidden ${className}`} style={{ background: C.mar }}>
       <svg ref={svg} width={tam.w} height={tam.h} viewBox={`0 0 ${tam.w} ${tam.h}`} role="img" aria-label={titulo}
         className={`block select-none ${onElegir ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`}
-        onPointerMove={(e) => setCursor(aGeo(e.clientX, e.clientY))} onPointerLeave={() => setCursor(null)}
+        onPointerMove={(e) => {
+          setCursor(aGeo(e.clientX, e.clientY));
+          if (e.pointerType === "mouse" && !onElegir && !sinEstaciones) { const r = e.currentTarget.getBoundingClientRect(); setLupa([e.clientX - r.left, e.clientY - r.top]); }
+        }}
+        onPointerLeave={() => { setCursor(null); setLupa(null); }}
         onClick={(e) => { if (onElegir) { const p = aGeo(e.clientX, e.clientY); if (p) onElegir({ lat: +p.lat.toFixed(3), lon: +p.lon.toFixed(3) }); } else setFicha(null); }}>
         <defs>
           {ESCALA.map((g) => (
@@ -216,8 +225,10 @@ export function MapaMonitor({
             const activa = m !== undefined && m >= 1.6;
             const [x, y] = xy(e);
             const s = activa ? 5.4 + m * 0.4 : 4.8;
+            const cerca = lupa ? Math.hypot(zt.applyX(x) - lupa[0], zt.applyY(y) - lupa[1]) : Infinity;
+            const crece = cerca < 120 ? 1 + 0.9 * Math.exp(-((cerca / 38) ** 2)) : 1;
             return (
-              <g key={e.id} transform={`translate(${x} ${y}) scale(${1 / k})`} className={onElegir ? "" : "cursor-pointer"}
+              <g key={e.id} transform={`translate(${x} ${y}) scale(${crece / k})`} className={onElegir ? "" : "cursor-pointer"} aria-label={`Estación ${e.id}`}
                 onClick={(ev) => { if (!onElegir) { ev.stopPropagation(); setFicha(e.id); } }}>
                 {enLinea && !enLinea.has(e.id) ? (
                   <path d={tri(s)} fill="none" stroke={C.calma} strokeOpacity={0.45} strokeWidth={1.1} strokeLinejoin="round" />
@@ -345,6 +356,7 @@ export function MapaMonitor({
               <dt className="text-hueso/50">Intensidad</dt>
               <dd className="flex items-center gap-1.5">{m ? <><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: colorIntensidad(m) }} />{grado(m).romano} · {grado(m).nombre}</> : "Sin movimiento"}</dd>
               <dt className="text-hueso/50">PGA</dt><dd className="font-mono">{pgas[fichaEst.id] !== undefined ? `${pgas[fichaEst.id].toFixed(1)} gal (${(pgas[fichaEst.id] / 981 * 100).toFixed(1)} % g)` : "–"}</dd>
+              <dt className="text-hueso/50">Señal</dt><dd>{tieneDatosVivo(fichaEst.id) ? "Pública en vivo" : "No pública"}</dd>
               <dt className="text-hueso/50">Posición</dt><dd className="font-mono">{fichaEst.lat.toFixed(2)}, {fichaEst.lon.toFixed(2)}</dd>
               {dist !== null && <><dt className="text-hueso/50">De usted</dt><dd className="font-mono">{dist.toFixed(0)} km</dd></>}
             </dl>
@@ -373,8 +385,10 @@ export function MapaMonitor({
         <span className="text-[11px] font-semibold">N</span>
       </div>
 
-      {controles && tactil && (
-        <p className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded-md bg-noche/85 px-2.5 py-1 text-[12px] text-hueso/70">
+      {controles && tactil && pista && (
+        // abajo y solo unos segundos: arriba tapaba los controles de cada página (pestañas, reloj de la repetición)
+        <p className="pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-md bg-noche/90 px-2.5 py-1 text-[12px] text-hueso/70"
+          style={{ bottom: margenInferior + 12 }}>
           {onElegir ? "Toque para elegir · dos dedos para mover" : "Dos dedos para mover y acercar"}
         </p>
       )}

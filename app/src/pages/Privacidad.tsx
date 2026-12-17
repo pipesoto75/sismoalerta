@@ -1,14 +1,13 @@
 import type { ReactNode } from "react";
 import { Aparecer } from "../components/ui";
 
-const ACTUALIZADA = "16 de diciembre de 2026 (versión 3)";
+const ACTUALIZADA = "17 de diciembre de 2026 (versión 4)";
 
 function Bloque({ n, titulo, children }: { n: string; titulo: string; children: ReactNode }) {
   return (
-    <Aparecer className="grid gap-3 border-t border-hueso/10 py-8 md:grid-cols-[180px_1fr]">
-      <p className="font-mono text-[13px] text-magma">{n}</p>
+    <Aparecer className="border-t border-hueso/10 py-8" key={n}>
       <div>
-        <h2 className="text-[24px]">{titulo}</h2>
+        <h2 className="text-[22px]">{titulo}</h2>
         <div className="mt-3 space-y-3 text-[16px] leading-relaxed text-hueso/75 [&_strong]:text-hueso">{children}</div>
       </div>
     </Aparecer>
@@ -20,13 +19,13 @@ export default function Privacidad() {
     <article className="container-x max-w-4xl pb-10 pt-10 md:pt-14">
       <Aparecer>
         <p className="eyebrow">Política de privacidad</p>
-        <h1 className="h-section mt-3">Lo mínimo, y solo mientras dura la charla.</h1>
+        <h1 className="h-section mt-2">Qué datos usa SismoAlerta</h1>
         <p className="muted mt-4 text-[18px]">
           SismoAlerta es un prototipo académico. No pide registro, no usa cookies de seguimiento ni analítica de terceros, y
           no guarda su nombre, su correo ni su número de teléfono. Esta página explica, sin letra pequeña, qué datos se
           usan y para qué.
         </p>
-        <p className="mt-4 font-mono text-[13px] text-hueso/45">Última actualización: {ACTUALIZADA}</p>
+        <p className="mt-4 font-mono text-[13px] text-hueso/55">Última actualización: {ACTUALIZADA}</p>
       </Aparecer>
 
       <div className="mt-10">
@@ -90,15 +89,25 @@ export default function Privacidad() {
           </p>
         </Bloque>
 
+        <Bloque n="06b" titulo="Notificaciones">
+          <p>
+            Si permite las notificaciones, su navegador entrega una dirección de su servicio de avisos (de Google, Mozilla
+            o Apple) y dos claves para cifrar el mensaje. SismoAlerta guarda solo eso, sin su nombre ni su ubicación, para
+            avisarle de una alerta o de un simulacro de la charla con la app cerrada. Se borra sola a los 60 días, o
+            cuando usted las desactiva en Ajustes o en la configuración del navegador.
+          </p>
+        </Bloque>
+
         <Bloque n="07" titulo="Dónde están los datos">
           <p>
             En Amazon Web Services, región us-east-2 (Ohio, Estados Unidos), cifrados en reposo y en tránsito (HTTPS y WSS).
             Al usar la página acepta esta transferencia internacional, necesaria para que el sistema funcione.
           </p>
           <p>
-            La pestaña «Sismos» pide la lista de sismos directamente al Servicio Geológico Colombiano (archive.sgc.gov.co y,
-            para el mecanismo focal, xylon.sgc.gov.co), como lo hace su propia página. Esos servidores ven la dirección IP de
-            su conexión, igual que cuando usted visita sgc.gov.co; SismoAlerta no les envía su ubicación ni ningún otro dato.
+            Algunas consultas las hace su navegador directamente a servicios públicos: la pestaña «Sismos» al Servicio
+            Geológico Colombiano (imagen del mecanismo focal, xylon.sgc.gov.co) y al USGS (earthquake.usgs.gov), y el
+            sismograma en vivo de una estación a EarthScope (service.earthscope.org). Esos servidores ven la dirección IP de
+            su conexión, igual que si usted visitara sus páginas; SismoAlerta no les envía su ubicación ni ningún otro dato.
           </p>
         </Bloque>
 
@@ -110,7 +119,7 @@ export default function Privacidad() {
           </p>
         </Bloque>
 
-        <Bloque n="09" titulo="Un recordatorio importante">
+        <Bloque n="09" titulo="Condiciones de uso">
           <p>
             SismoAlerta <strong>no es un sistema oficial</strong> y puede fallar: depende de su conexión a internet, de que la
             página esté abierta y de la red de estaciones. La información oficial sobre sismos es la del Servicio Geológico
