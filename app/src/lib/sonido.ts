@@ -81,6 +81,16 @@ export function pitido(urgente = false) {
   tono(urgente ? 1320 : 1040, 0.09, 0.3, 0, "square");
 }
 
+/** Notificación de aviso (no es la sirena de alerta): tres notas ascendentes, dos veces, brillantes y fuertes. */
+export function notificacion() {
+  if (!ctx || ctx.state !== "running") return;
+  const notas = [784, 1047, 1568];                 // sol, do, sol: un llamado claro que no se confunde con la sirena
+  for (const r of [0, 0.62]) notas.forEach((f, i) => {
+    tono(f, 0.16, 0.42, r + i * 0.12, "square");
+    tono(f * 2, 0.16, 0.12, r + i * 0.12, "triangle");
+  });
+}
+
 /** Tono largo cuando llega la onda S. */
 export function tonoFinal() {
   tono(520, 1.2, 0.35, 0, "sawtooth");

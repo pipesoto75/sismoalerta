@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import { useSismo } from "../hooks/SismoAlerta";
 import { AlertaPantalla } from "./AlertaPantalla";
+import { AvisoRepeticion } from "./AvisoRepeticion";
 import { Icon, type NombreIcono } from "./Icon";
 import { Logo } from "./Logo";
 import { EstadoConexion, nombreLugar } from "./ui";
@@ -36,6 +37,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <main id="contenido" className={presentacion || app ? "" : "pb-24 md:pb-0"}>{children}</main>
       {!presentacion && !app && <Pie />}
       {!presentacion && <NavMovil />}
+      {pathname !== "/admin" && !presentacion && <AvisoRepeticion />}
       {pathname !== "/admin" && <AlertaPantalla />}
       {!presentacion && <AvisoUbicacion />}
     </div>

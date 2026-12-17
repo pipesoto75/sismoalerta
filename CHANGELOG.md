@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Aviso a pantalla completa de la repetición (17 de diciembre)
+
+- Cuando el panel inicia la repetición del 10 de agosto, cada teléfono muestra un aviso a pantalla completa
+  («Repetición en curso del 10 de agosto») con cuenta regresiva, sonido de notificación y vibración, y un botón que
+  lleva al monitor y deja armado el sonido de la alerta. En el celular, la ficha de estación queda sobre la hoja.
+
 ## Detener simulacros desde el panel y prioridad del panel (16 de diciembre, noche)
 
 - Botón «Detener simulación en todos» en el panel: corta en todos los teléfonos el simulacro o la repetición del
