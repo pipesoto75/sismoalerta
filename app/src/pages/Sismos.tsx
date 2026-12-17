@@ -8,6 +8,8 @@ import { fmt } from "../components/ui";
 import { distanciaGrados, KM_POR_GRADO } from "../lib/tiempos";
 import { catalogoSgc, type SismoCatalogo } from "../lib/catalogoSgc";
 import { catalogoUsgs } from "../lib/catalogoUsgs";
+import { LIMITES } from "../lib/lugares";
+
 import { geoContains } from "d3-geo";
 import type { Feature } from "geojson";
 import paises from "../data/paises.json";
@@ -129,8 +131,14 @@ export default function Sismos() {
     };
   }, [dias, mmin, fuente]);
 
+  /** Dentro de la región que cubren el mapa, las estaciones y el simulador (Colombia y alrededores). */
+  const enRegion = (q: { lat: number; lon: number }) =>
+    q.lat >= LIMITES.lat[0] && q.lat <= LIMITES.lat[1] && q.lon >= LIMITES.lon[0] && q.lon <= LIMITES.lon[1];
   const lista = useMemo(() => (cat?.sismos ?? []).filter((q) => !soloColombia || enColombia(q)), [cat, soloColombia]);
   const sel = lista.find((x) => x.id === elegido) ?? null;
+  // los sismos lejanos (México, China…) salen en la lista pero no en el mapa, que solo cubre la región
+  const enMapa = useMemo(() => lista.filter(enRegion), [lista]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selLejano = !!sel && !enRegion(sel);
   const stats = useMemo(() => {
     if (!lista.length) return null;
     const max = lista.reduce((a, b) => (b.mag > a.mag ? b : a));
@@ -214,8 +222,15 @@ export default function Sismos() {
           )}
         </div>
       )}
+      {selLejano ? (
+        <p className="mt-3 rounded-md border border-borde bg-hueso/[0.04] px-3 py-2 text-[13px] leading-snug text-hueso/70">
+          Este sismo ocurrió lejos de Colombia: no aparece en el mapa y no se puede simular, porque las estaciones y el
+          simulador solo cubren Colombia y sus alrededores.
+        </p>
+      ) : (
       <Link to={`/simulador?lat=${sel.lat}&lon=${sel.lon}&prof=${sel.prof}&mag=${sel.mag}&nombre=${encodeURIComponent(`M ${fmt(sel.mag)} · ${sel.lugar || "catálogo SGC"}`.slice(0, 60))}`}
         className="btn-o mt-3 w-full"><Icon nombre="mapa" className="h-4 w-4" />Simular este sismo y su alerta</Link>
+      )}
     </div>
   );
 
@@ -237,7 +252,7 @@ export default function Sismos() {
               <Magnitud m={q.mag} prof={q.prof} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14.5px]">{q.lugar || "Sin nombre de lugar"}</span>
-                <span className="block text-[12.5px] text-hueso/50">{hace(s.ahora - q.t)} · {fmt(q.prof, 0)} km de profundidad</span>
+                <span className="block text-[12.5px] text-hueso/50">{hace(s.ahora - q.t)} · {fmt(q.prof, 0)} km de profundidad{!enRegion(q) && " · fuera del mapa"}</span>
               </span>
             </button>
           </li>
@@ -265,8 +280,8 @@ export default function Sismos() {
   );
 
   const mapa = (margen: number) => (
-    <MapaMonitor className="h-full w-full" sinEstaciones sismos={lista} sismoElegido={elegido} onSismo={(id) => { setElegido(id); if (movil) setHoja("media"); }}
-      usuario={s.ubicacion} margenInferior={margen} seguir={sel} seguirId={elegido} titulo="Mapa de los sismos recientes en Colombia" />
+    <MapaMonitor className="h-full w-full" sinEstaciones sismos={enMapa} sismoElegido={elegido} onSismo={(id) => { setElegido(id); if (movil) setHoja("media"); }}
+      usuario={s.ubicacion} margenInferior={margen} seguir={selLejano ? null : sel} seguirId={selLejano ? null : elegido} titulo="Mapa de los sismos recientes en Colombia" />
   );
 
   if (movil) {
