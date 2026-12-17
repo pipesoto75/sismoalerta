@@ -15,7 +15,9 @@ log = logging.getLogger("ingesta")
 
 class Ingesta(EasySeedLinkClient):
     def __init__(self, servidor, stream, bucket=None):
-        super().__init__(servidor)
+        super().__init__(servidor, autoconnect=False)
+        self.conn.timeout = 30          # obspy 1.5 lo deja en None y la conexión falla ("float < NoneType")
+        self.connect()
         self.kin = boto3.client("kinesis"); self.s3 = boto3.client("s3") if bucket else None
         self.stream, self.bucket = stream, bucket
         self.archivo = defaultdict(Stream); self.hora = int(time.time() // 3600)

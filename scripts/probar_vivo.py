@@ -76,7 +76,7 @@ def escuchando(host: str, puerto: int, estaciones, segundos: int) -> dict[tuple[
     """Para servidores que no responden a la consulta INFO (EarthScope): se pide la componente vertical de cada
     estación del recuadro y se anota cuáles mandan datos en `segundos`, y con qué retraso."""
     import threading
-    from obspy.clients.seedlink.easyseedlink import create_client
+    from obspy.clients.seedlink.easyseedlink import EasySeedLinkClient
     llegaron: dict[tuple[str, str], tuple[set[str], list[float]]] = {}
 
     def llega(tr):
@@ -85,7 +85,13 @@ def escuchando(host: str, puerto: int, estaciones, segundos: int) -> dict[tuple[
         canales.add(tr.stats.channel)
         retrasos.append(time.time() - tr.stats.endtime.timestamp)
 
-    cli = create_client(f"{host}:{puerto}", on_data=llega)
+    # obspy 1.5 deja el tiempo de conexión en None y falla al conectar: se fija a mano antes de conectar
+    class Cliente(EasySeedLinkClient):
+        def on_data(self, tr):
+            llega(tr)
+    cli = Cliente(f"{host}:{puerto}", autoconnect=False)
+    cli.conn.timeout = 30
+    cli.connect()
     for red, est in estaciones:
         for sel in ("?HZ", "HNZ"):
             try:
@@ -103,13 +109,51 @@ def escuchando(host: str, puerto: int, estaciones, segundos: int) -> dict[tuple[
     return llegaron
 
 
+def revisar_cm(segundos: int):
+    """Las ~27 estaciones del SGC (red CM) que EarthScope tiene en su archivo, una por una: ¿llegan por SeedLink en
+    vivo? Y si no, ¿cuánto atraso tiene su último dato en el archivo (FDSN)? Así se ve cuáles son «en vivo», cuáles
+    «casi en vivo» (minutos) y cuáles no sirven."""
+    from obspy import UTCDateTime
+    from obspy.clients.fdsn import Client as FDSN
+    base = "https://service.earthscope.org"
+    q = f"{base}/fdsnws/station/1/query?net=CM&level=station&format=text"
+    with urllib.request.urlopen(q, timeout=30) as r:
+        filas = [f for f in csv.reader(io.StringIO(r.read().decode("utf-8", "replace")), delimiter="|")
+                 if f and not f[0].lstrip().startswith("#") and len(f) >= 8]
+    # la estación vigente de cada código (las retiradas tienen fecha final en el pasado)
+    est = {}
+    for f in filas:
+        fin = f[7].strip()
+        if not fin or fin > time.strftime("%Y-%m-%d"):
+            est[f[1].strip()] = (float(f[2]), float(f[3]), f[5].strip())
+    print(f"\n== Red CM (SGC) en EarthScope: {len(est)} estaciones vigentes")
+    oidas = escuchando("rtserve.earthscope.org", 18000, [("CM", k) for k in est], segundos)
+    cli = FDSN(base_url=base, timeout=30)
+    ahora = UTCDateTime()
+    print(f"\n{'Estación':<9} {'SeedLink':<10} {'Último dato archivado':<24} Sitio")
+    for k, (la, lo, sitio) in sorted(est.items()):
+        vivo = ("CM", k) in oidas
+        try:
+            st = cli.get_waveforms("CM", k, "*", "?HZ,HNZ", ahora - 6 * 3600, ahora)
+            ultimo = max(tr.stats.endtime for tr in st)
+            atraso = (ahora - ultimo) / 60
+            archivo = f"hace {atraso:5.1f} min" if atraso < 120 else f"hace {atraso / 60:4.1f} h"
+        except Exception:  # noqa: BLE001
+            archivo = "nada en las últimas 6 h"
+        print(f"CM.{k:<6} {'EN VIVO' if vivo else '—':<10} {archivo:<24} {sitio[:45]}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--caja", choices=list(CAJAS), default="amplia", help="región (por defecto: amplia)")
+    ap.add_argument("--cm", action="store_true", help="revisar una por una las estaciones del SGC en EarthScope")
     ap.add_argument("--escuchar", type=int, default=45, help="segundos de escucha en servidores sin lista (EarthScope)")
     a = ap.parse_args()
     global CAJA
     CAJA = CAJAS[a.caja]
+    if a.cm:
+        revisar_cm(max(60, a.escuchar))
+        return 0
     filas = []
     for nombre, host, puerto, fdsn in SERVIDORES:
         print(f"== {nombre} ({host}:{puerto})")
