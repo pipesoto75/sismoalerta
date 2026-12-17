@@ -108,6 +108,11 @@ export default function Sismos() {
       <label className="flex items-center gap-2 text-[13px] text-hueso/70">
         <input type="checkbox" checked={soloColombia} onChange={(e) => setSoloColombia(e.target.checked)} className="h-4 w-4 accent-[#E5392B]" />Solo Colombia
       </label>
+      {/* el SGC no deja mostrar su visor dentro de otras páginas: se abre aparte */}
+      <a href="https://www.sgc.gov.co/sismos" target="_blank" rel="noopener noreferrer"
+        className="btn-o min-h-[40px] w-full justify-center text-[14px]">
+        Ver sismos en tiempo real en el SGC <span aria-hidden="true">↗</span><span className="sr-only"> (abre la página oficial en otra pestaña)</span>
+      </a>
     </div>
   );
 
