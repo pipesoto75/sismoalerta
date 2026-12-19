@@ -23,7 +23,9 @@ export default function Monitor() {
     : {};
   const sacudidas = s.alerta ? CIUDADES.filter((c) => (s.segundosS(s.alerta!, c) ?? 1) <= 0) : [];
   const [sis, setSis] = useState<string | null>(null);
-  const tSis = s.escenario?.repeticion ? Math.round(vivo.t * 4) / 4 : null;
+  // segundo del sismo en curso (repetición o simulación), para que el sismograma avance con él
+  const tSis = !s.simulando || !s.escenario ? null
+    : s.escenario.repeticion ? Math.round(vivo.t * 4) / 4 : Math.round((s.ahora - s.escenario.origen) * 4) / 4;
 
   const movil = useEsMovil();
   const [hoja, setHoja] = useState<PosHoja>("baja");
@@ -58,7 +60,7 @@ export default function Monitor() {
   const visor = sis && (
     <div className="fixed inset-0 z-[55] border-borde lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-auto lg:z-20 lg:h-[min(470px,70%)] lg:border-t">
       <Suspense fallback={<div className="flex h-full items-center justify-center bg-noche text-[14px] text-hueso/50">Cargando el sismograma…</div>}>
-        <VisorEstacion id={sis} t={tSis} repeticion={!!s.escenario?.repeticion} onCerrar={() => setSis(null)} />
+        <VisorEstacion id={sis} t={tSis} escenario={s.simulando ? s.escenario : null} onCerrar={() => setSis(null)} />
       </Suspense>
     </div>
   );

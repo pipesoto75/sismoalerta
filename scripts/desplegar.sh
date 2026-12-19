@@ -39,5 +39,9 @@ cd infra
 export CDK_DEFAULT_ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 cdk bootstrap "aws://$CDK_DEFAULT_ACCOUNT/$AWS_REGION"
 cdk deploy --require-approval never -c claveAdmin="$CLAVE_ADMIN" --outputs-file ../salidas-aws.json
+# si el monitor estaba en vivo, se deja encendido (el despliegue devuelve la ingesta a 0)
+if [ "$(aws ssm get-parameter --name /sismoalerta/modo --query Parameter.Value --output text 2>/dev/null)" = "vivo" ]; then
+  bash ../scripts/vivo.sh encender
+fi
 echo; echo "Listo. Datos del despliegue en salidas-aws.json"
 echo "Clave del panel /admin: $CLAVE_ADMIN   (guardada en .clave-admin, no la suba a GitHub)"

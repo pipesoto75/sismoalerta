@@ -2,6 +2,17 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Sismogramas simulados y monitor en vivo tras desplegar (19 de diciembre)
+
+- **Sismogramas sintéticos en las simulaciones.** Al simular un sismo, cada estación tiene su sismograma calculado
+  para ese sismo (método estocástico: fuente de Brune según la magnitud, atenuación con la distancia, tiempos P y S
+  IASP91 y amplitud de la misma ecuación de la alerta). La traza tiene ruido de fondo desde el primer segundo y avanza
+  con la simulación; se ven la P, la S y la coda.
+- **Repetición del 10 de agosto:** los registros reales se prolongan con su propio ruido de fondo, así todas las trazas
+  están vivas desde el inicio; las estaciones sin registro de ese día muestran el sintético de ese sismo.
+- **Monitor en «0 estaciones» después de desplegar:** cada despliegue devolvía la ingesta a 0. `desplegar.sh` ahora la
+  vuelve a encender si el modo era «vivo» (`scripts/aplicar_vivo_desplegar.py` lo agrega).
+
 ## Versión 1.0 (17 de diciembre)
 
 - **Notificaciones push con la app cerrada.** Al activar las alertas (o desde Ajustes) el teléfono pide permiso de

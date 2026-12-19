@@ -257,3 +257,32 @@ describe("catálogo del USGS leído desde el navegador", () => {
     expect(leerUsgs(null)).toBeNull();
   });
 });
+
+describe("sismogramas sintéticos", () => {
+  it("ruido antes de la P, P antes de la S, pico cerca de la velocidad esperada y siempre igual", async () => {
+    const { sismogramaSintetico, conRelleno } = await import("./sintetico");
+    const f = { lat: 4.93, lon: -76.41, prof: 103, mag: 7.4 };
+    const a = sismogramaSintetico("CM.PRV", { lat: 4.81, lon: -75.69 }, f);
+    const b = sismogramaSintetico("CM.PRV", { lat: 4.81, lon: -75.69 }, f);
+    expect(Array.from(a.traza.y.slice(0, 50))).toEqual(Array.from(b.traza.y.slice(0, 50)));
+    const pico = (desde: number, hasta: number) => {
+      let m = 0;
+      for (let i = Math.round((desde + 300) * 50); i < Math.round((hasta + 300) * 50); i++) m = Math.max(m, Math.abs(a.traza.y[i]));
+      return m;
+    };
+    const ruido = pico(-300, a.meta.p_teo! - 1), p = pico(a.meta.p_teo!, a.meta.s_teo! - 0.5), s = pico(a.meta.s_teo!, a.meta.s_teo! + 60);
+    expect(ruido).toBeLessThan(2);                  // µm/s: fondo
+    expect(p).toBeGreaterThan(ruido * 20);
+    expect(s).toBeGreaterThan(p);
+    expect(s / a.pgvUmS).toBeGreaterThan(0.8);
+    expect(s / a.pgvUmS).toBeLessThan(1.5);
+    const lejos = sismogramaSintetico("CM.URI", { lat: 11.7, lon: -72.3 }, f);
+    expect(lejos.pgvUmS).toBeLessThan(a.pgvUmS / 10);
+    // relleno: el registro queda prolongado a −300 s … +300 s sin cambiar la parte real
+    const tr = { id: "X", t0: -120, fs: 50, y: Float32Array.from({ length: 300 * 50 }, (_, i) => Math.sin(i)) };
+    const r = conRelleno(tr);
+    expect(r.t0).toBe(-300);
+    expect(r.y.length).toBe(600 * 50);
+    expect(r.y[180 * 50 + 10]).toBeCloseTo(tr.y[10], 5);
+  });
+});

@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import uPlot, { type AlignedData, type Options } from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { horaCol } from "../lib/repeticion";
-import { cargarIndice, cargarTraza, espectrograma, filtrar, type Filtro, type IndiceSismogramas, type Traza } from "../lib/sismogramas";
+import { cargarIndice, cargarTraza, espectrograma, filtrar, type Filtro, type IndiceSismogramas, type MetaEstacion, type Traza } from "../lib/sismogramas";
+import { conRelleno } from "../lib/sintetico";
+
+/** Traza ya calculada (p. ej. sintética de una simulación) en lugar del registro del 10 de agosto. */
+export interface FuenteSismograma { traza: Traza; meta: MetaEstacion; origenUnix: number; unidad: string; titulo: string; nota: string }
 import { fmt } from "./ui";
 
 const EJE = { stroke: "#9CA1A9", grid: { stroke: "rgba(236,236,232,.06)", width: 1 }, ticks: { stroke: "rgba(236,236,232,.15)", width: 1, size: 4 },
@@ -18,7 +22,7 @@ const MARCAS = [
  * zoom (arrastrar), filtros, llegadas P y S, y espectrograma alineado. Si hay una repetición en curso, la traza crece
  * en tiempo real hasta el segundo `t` y la vista la sigue, como en GlobalQuake.
  */
-export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: string; t?: number | null; onCerrar?: () => void; crecer?: boolean }) {
+export function Sismograma({ id, t = null, onCerrar, crecer = true, fuente }: { id: string; t?: number | null; onCerrar?: () => void; crecer?: boolean; fuente?: FuenteSismograma }) {
   const [indice, setIndice] = useState<IndiceSismogramas | null>(null);
   const [traza, setTraza] = useState<Traza | null>(null);
   const [error, setError] = useState(false);
@@ -33,9 +37,14 @@ export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: stri
   useEffect(() => {
     let vivo = true;
     setTraza(null); setError(false);
-    Promise.all([cargarIndice(), cargarTraza(id)]).then(([i, tr]) => { if (vivo) { setIndice(i); setTraza(tr); } }).catch(() => vivo && setError(true));
+    if (fuente) { setTraza(fuente.traza); return; }
+    // en la repetición la traza se prolonga con su propio ruido de fondo: está viva desde el primer segundo
+    const relleno = t !== null;
+    Promise.all([cargarIndice(), cargarTraza(id)])
+      .then(([i, tr]) => { if (vivo) { setIndice(i); setTraza(relleno ? conRelleno(tr) : tr); } })
+      .catch(() => vivo && setError(true));
     return () => { vivo = false; };
-  }, [id]);
+  }, [id, fuente]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!onCerrar) return;
     const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") onCerrar(); };
@@ -51,7 +60,9 @@ export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: stri
     return () => ro.disconnect();
   }, []);
 
-  const meta = indice?.est[id];
+  const meta = fuente?.meta ?? indice?.est[id];
+  const origenUnix = fuente?.origenUnix ?? indice?.origen_unix ?? 0;
+  const unidad = fuente?.unidad ?? "cuentas";
   const senal = useMemo(() => (traza ? filtrar(traza.y, traza.fs, filtro) : null), [traza, filtro]);
   const espectro = useMemo(() => (senal && traza ? espectrograma(senal, traza.fs, traza.t0) : null), [senal, traza]);
   // en la repetición las cifras solo usan lo registrado hasta ahora (no se adelanta el futuro)
@@ -68,9 +79,9 @@ export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: stri
 
   // gráfica principal y espectrograma (dos uPlot con el cursor y el zoom sincronizados)
   useEffect(() => {
-    if (!traza || !senal || !caja.current || !meta || !indice) return;
+    if (!traza || !senal || !caja.current || !meta || (!indice && !fuente)) return;
     const xs = Float64Array.from({ length: senal.length }, (_, i) => traza.t0 + i / traza.fs);
-    const hora = (v: number) => horaCol(indice.origen_unix + v);
+    const hora = (v: number) => horaCol(origenUnix + v);
     const sync = uPlot.sync(`sis-${id}`);
     const marcas = (u: uPlot) => {
       const c = u.ctx, { top, height } = u.bbox, dpr = devicePixelRatio;
@@ -104,7 +115,7 @@ export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: stri
       scales: { x: { time: false }, y: { range: (_u, mn, mx) => { const m = Math.max(Math.abs(mn), Math.abs(mx)) * 1.08 || 1; return [-m, m]; } } },
       axes: [
         { ...EJE, values: (_u, v) => v.map(hora), space: 90 },
-        { ...EJE, size: 64, values: (_u, v) => v.map((x) => (Math.abs(x) >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : Math.abs(x) >= 1e3 ? `${(x / 1e3).toFixed(0)}k` : x.toFixed(0))), label: "cuentas", labelSize: 16 },
+        { ...EJE, size: 64, values: (_u, v) => v.map((x) => (Math.abs(x) >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : Math.abs(x) >= 1e3 ? `${(x / 1e3).toFixed(0)}k` : Math.abs(x) >= 10 ? x.toFixed(0) : x.toFixed(2))), label: unidad, labelSize: 16 },
       ],
       series: [{}, { stroke: "#ECECE8", width: 1, spanGaps: false }],
       hooks: { draw: [marcas], setScale: [(u, k) => { if (k === "x" && plotE.current && plotE.current !== u) { const { min, max } = u.scales.x; plotE.current.setScale("x", { min: min!, max: max! }); } }] },
@@ -144,7 +155,7 @@ export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: stri
       plotE.current = new uPlot(optsE, [Float64Array.from([xs[0], xs[xs.length - 1]]), [0, 0]], cajaE.current);
     }
     return () => { plot.current?.destroy(); plot.current = null; plotE.current?.destroy(); plotE.current = null; };
-  }, [traza, senal, espectro, ancho, verEspectro, id, meta, indice]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [traza, senal, espectro, ancho, verEspectro, id, meta, indice, origenUnix, unidad]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // repetición en curso: la traza crece y la vista la sigue (60 s hacia atrás)
   useEffect(() => {
@@ -166,7 +177,7 @@ export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: stri
         <div className="mr-auto min-w-0">
           <p className="flex items-baseline gap-2"><span className="font-mono text-[15px] font-medium">{id}</span>
             {meta && <span className="truncate text-[13px] text-hueso/55">{meta.canal} · {meta.tipo} · a {fmt(meta.dist_km, 0)} km del epicentro</span>}</p>
-          <p className="text-[12px] text-hueso/55">Registro real del 10 de agosto de 2026 · componente vertical · {traza ? `${traza.fs} muestras/s` : "cargando…"}</p>
+          <p className="text-[12px] text-hueso/55">{fuente ? fuente.titulo : "Registro real del 10 de agosto de 2026"} · componente vertical · {traza ? `${traza.fs} muestras/s` : "cargando…"}</p>
         </div>
         <div className="flex items-center gap-1 text-[12.5px]" role="group" aria-label="Filtro">
           {([["crudo", "Sin filtro"], ["altos", "> 1 Hz"], ["banda", "1–10 Hz"]] as const).map(([k, txt]) => (
@@ -189,12 +200,12 @@ export function Sismograma({ id, t = null, onCerrar, crecer = true }: { id: stri
               <span key={m.clave} className="flex items-center gap-1.5"><span className="inline-block h-3 w-0 border-l-2" style={{ borderColor: m.color, borderLeftStyle: m.guion.length ? "dashed" : "solid" }} />
                 {m.txt} <span className="font-mono text-hueso/85">+{fmt(meta[m.clave] as number, 1)} s</span></span>
             ))}
-            <span>Pico <span className="font-mono text-hueso/85">{stats.max >= 1e6 ? `${(stats.max / 1e6).toFixed(2)} M` : `${(stats.max / 1e3).toFixed(1)} k`} cuentas</span> a <span className="font-mono text-hueso/85">{stats.tmax >= 0 ? "+" : ""}{fmt(stats.tmax, 1)} s</span></span>
+            <span>Pico <span className="font-mono text-hueso/85">{stats.max >= 1e6 ? `${(stats.max / 1e6).toFixed(2)} M` : stats.max >= 1e3 ? `${(stats.max / 1e3).toFixed(1)} k` : fmt(stats.max, stats.max >= 10 ? 0 : 2)} {unidad}</span> a <span className="font-mono text-hueso/85">{stats.tmax >= 0 ? "+" : ""}{fmt(stats.tmax, 1)} s</span></span>
             <span>Señal/ruido <span className="font-mono text-hueso/85">{stats.snr >= 1000 ? "> 1000" : fmt(stats.snr, 0)}</span></span>
             <span className="ml-auto text-hueso/55">Arrastre para acercar · doble clic para ver todo</span>
           </div>
         )}
-        <p className="px-2 pb-3 text-[11.5px] text-hueso/55">Amplitud en cuentas del digitalizador, sin corregir por la respuesta del instrumento{meta?.tipo === "Acelerógrafo" ? " (este equipo mide aceleración)" : " (este equipo mide velocidad)"}. Datos: Red Sismológica Nacional de Colombia (SGC).</p>
+        <p className="px-2 pb-3 text-[11.5px] text-hueso/55">{fuente ? fuente.nota : <>Amplitud en cuentas del digitalizador, sin corregir por la respuesta del instrumento{meta?.tipo === "Acelerógrafo" ? " (este equipo mide aceleración)" : " (este equipo mide velocidad)"}. Datos: Red Sismológica Nacional de Colombia (SGC).</>}</p>
       </div>
     </div>
   );

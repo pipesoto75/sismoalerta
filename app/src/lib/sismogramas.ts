@@ -36,7 +36,7 @@ export function cargarTraza(id: string): Promise<Traza> {
 }
 
 /** Biquad de Butterworth (RBJ), ida y vuelta para no desplazar la fase. */
-function biquad(x: Float32Array, fs: number, f: number, tipo: "lp" | "hp"): Float32Array {
+export function biquad(x: Float32Array, fs: number, f: number, tipo: "lp" | "hp"): Float32Array {
   const w = (2 * Math.PI * f) / fs, cw = Math.cos(w), al = Math.sin(w) / Math.SQRT2;
   const b0 = tipo === "lp" ? (1 - cw) / 2 : (1 + cw) / 2, b1 = tipo === "lp" ? 1 - cw : -(1 + cw), b2 = b0;
   const a0 = 1 + al, a1 = -2 * cw, a2 = 1 - al;
