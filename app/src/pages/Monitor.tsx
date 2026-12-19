@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useSismo } from "../hooks/SismoAlerta";
 import { useMapaVivo } from "../hooks/useMapaVivo";
 import { colorIntensidad, grado, mmiDesdePga } from "../lib/intensidad";
 import { ciudadMasCercana } from "../lib/ubicacion";
 import { CIUDADES } from "../lib/tipos";
+import { cobertura } from "../lib/cobertura";
 import { Icon } from "../components/Icon";
 import { MapaMonitor } from "../components/MapaMonitor";
 import { Hoja, useEsMovil, type Posicion as PosHoja } from "../components/Hoja";
@@ -102,11 +103,11 @@ function ResumenMovil({ enCurso, t, pga, mmi }: { enCurso: boolean; t: number; p
       <div className="min-w-0 flex-1">
         <p className="truncate text-[16px] font-semibold leading-tight">
           {rep ? `Repetición · ${horaCol(diezago.evento.origen_unix + t)}` : a ? (a.fase === "preliminar" ? "Alerta preliminar" : `Sismo M ${a.magnitud ? fmt(a.magnitud) : "–"}`)
-            : enCurso ? "Sismo en curso" : s.conexion === "conectado" ? "Sin actividad sísmica relevante" : "Reconectando…"}
+            : enCurso ? "Sismo en curso" : s.conexion === "conectado" ? (s.modo === "vivo" ? "En vivo · sin sismos relevantes" : "Sin actividad sísmica relevante") : "Reconectando…"}
         </p>
         <p className="truncate text-[13px] text-hueso/55">
           {top ? <>PGA máx. <span className="font-mono text-hueso/80">{fmt(top[1], top[1] >= 100 ? 0 : 1)} gal</span> en {top[0]}</>
-            : `${s.estaciones ?? "–"} estaciones · ${nombreLugar(s.prefs.ciudad)}`}
+            : `${s.estaciones ?? "–"} estaciones${s.modo === "vivo" ? " · cobertura limitada" : ""} · ${nombreLugar(s.prefs.ciudad)}`}
         </p>
       </div>
       {seg !== null && (
@@ -161,16 +162,39 @@ function Estado({ enCurso, t }: { enCurso: boolean; t: number }) {
         <dl className="mt-3 grid grid-cols-2 gap-y-1 text-[13.5px]">
           <dt className="text-hueso/55">Estaciones transmitiendo</dt><dd className="dato text-right">{s.estaciones ?? "–"}</dd>
           <dt className="text-hueso/55">Retraso de los datos</dt><dd className="dato text-right">{s.latenciaDatos === null ? "–" : `${fmt(s.latenciaDatos)} s`}</dd>
+          {s.latenciaTramos.fuente !== null && <>
+            <dt className="pl-3 text-hueso/55">hasta llegar a AWS</dt><dd className="dato text-right text-hueso/70">{fmt(s.latenciaTramos.fuente)} s</dd>
+            <dt className="pl-3 text-hueso/55">dentro de AWS</dt><dd className="dato text-right text-hueso/70">{s.latenciaTramos.nube === null ? "–" : `${fmt(s.latenciaTramos.nube, 2)} s`}</dd>
+          </>}
           <dt className="text-hueso/55">Conexión</dt><dd className="text-right">{s.conexion === "conectado" ? "En línea" : "Reintentando"}</dd>
         </dl>
       )}
-      {!enCurso && s.conexion === "conectado" && (
+      {!enCurso && s.conexion === "conectado" && (s.modo === "vivo" ? <AvisoCobertura latencia={s.latenciaTramos.fuente ?? s.latenciaDatos} /> : (
         <p className="mt-3 text-[12.5px] leading-snug text-hueso/55">
-          {s.modo === "vivo"
-            ? "Señal en tiempo real de las estaciones públicas: parte de la red del SGC (vía EarthScope), Ecuador, Venezuela y Aruba. Las estaciones huecas no transmiten en abierto."
-            : "Modo demostración: el detector está listo para réplicas. Las 137 estaciones del mapa son las que registraron el 10 de agosto."}
+          Modo demostración: el detector está listo para réplicas. Las 137 estaciones del mapa son las que registraron el 10 de agosto.
         </p>
-      )}
+      ))}
+    </div>
+  );
+}
+
+/** Límite del modo en vivo: casi ninguna estación del SGC es pública y ninguna cubre el Eje Cafetero. Cifras calculadas. */
+function AvisoCobertura({ latencia }: { latencia: number | null }) {
+  const c = useMemo(() => cobertura(), []);
+  if (!c.publicas) return null;
+  return (
+    <div className="mt-3 rounded-md border border-onda/35 bg-onda/[0.07] p-3 text-[12.5px] leading-snug text-hueso/80" role="note">
+      <p className="font-semibold text-onda">Cobertura limitada</p>
+      <p className="mt-1">
+        Hay {c.publicas} estaciones con señal pública en tiempo real; solo {c.sgc} son de la red del Servicio Geológico Colombiano
+        y {c.ejeCafetero === 0 ? <>ninguna está en el Eje Cafetero{c.masCercanaKm !== null && <> (la más cercana a Pereira, a {c.masCercanaKm} km)</>}</>
+          : <>{c.ejeCafetero} {c.ejeCafetero === 1 ? "está" : "están"} a menos de 100 km de Pereira</>}.
+        {latencia !== null && <> Los datos llegan con unos {fmt(latencia, 0)} s de retraso desde las estaciones.</>}
+      </p>
+      <p className="mt-1.5 text-hueso/60">
+        Con estos datos, una alerta para Pereira llegaría tarde. Con acceso directo a la red del SGC, solicitado mediante un
+        derecho de petición, el sistema detectaría con las estaciones cercanas y en pocos segundos.
+      </p>
     </div>
   );
 }

@@ -286,3 +286,15 @@ describe("sismogramas sintéticos", () => {
     expect(r.y[180 * 50 + 10]).toBeCloseTo(tr.y[10], 5);
   });
 });
+
+import { cobertura } from "./cobertura";
+describe("cobertura de las estaciones públicas", () => {
+  it("cuenta las del SGC y las del Eje Cafetero con los datos", () => {
+    const coords = [
+      { id: "CM.URI", lat: 11.7, lon: -71.99 }, { id: "CM.BAR2", lat: 6.59, lon: -73.18 },
+      { id: "EC.PAS", lat: 0.5, lon: -78.0 }, { id: "CM.PTB", lat: 4.9, lon: -75.6 },
+    ];
+    expect(cobertura({ "CM.URI": {}, "CM.BAR2": {}, "EC.PAS": {} }, coords)).toMatchObject({ publicas: 3, sgc: 2, ejeCafetero: 0 });
+    expect(cobertura({ "CM.PTB": {} }, coords)).toMatchObject({ ejeCafetero: 1 });
+  });
+});

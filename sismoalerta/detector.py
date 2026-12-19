@@ -76,10 +76,25 @@ class Detector:
         x = np.asarray(datos, dtype=float)
         if x.size == 0:
             return []
+        if e.t_fin is not None and t0 <= e.t_fin + 0.5 / fs:
+            # paquete repetido o que se solapa con lo ya procesado (reintentos de Kinesis): solo se usan las muestras nuevas
+            k = int(round((e.t_fin - t0) * fs)) + 1
+            if k >= x.size:
+                return []
+            x, t0 = x[k:], t0 + k / fs
         if e.t_fin is not None and t0 - e.t_fin > 2.0 / fs + 1.0:
-            # hueco de más de 1 s en la señal: se reinicia el estado para no detectar el salto
+            # hueco de más de 1 s en la señal: se reinicia el filtro para no detectar el salto. Si el hueco es corto, se
+            # conserva el nivel de ruido (LTA): la estación vuelve a vigilar en REANUDAR_S en vez de los 30 s de un
+            # arranque en frío. Con SeedLink los huecos cortos son frecuentes y una estación ciega 30 s en pleno sismo
+            # es una estación menos para la alerta.
+            hueco = t0 - e.t_fin
             lat, lon = self.coords[estacion]
-            e = self.estado[estacion] = EstadoEstacion(estacion, lat, lon, fs)
+            nuevo = EstadoEstacion(estacion, lat, lon, fs)
+            if hueco < C.HUECO_CORTO_S and e.n >= C.CALENTAMIENTO_S * fs and e.lta > 0:
+                nuevo.lta = nuevo.sta = e.lta
+                nuevo.n = int((C.CALENTAMIENTO_S - C.REANUDAR_S) * fs)
+                nuevo.activa = e.activa                # sigue el bloqueo tras una detección (coda)
+            e = self.estado[estacion] = nuevo
         if e.zi_det is None:
             e.zi_det = sosfilt_zi(e.sos_det) * x[0]
             e.zi_hp1 = sosfilt_zi(e.sos_hp) * x[0]

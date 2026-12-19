@@ -94,6 +94,8 @@ interface Valor {
   /** El detector está leyendo estaciones públicas en tiempo real. */
   modo: "vivo" | "demo";
   latenciaDatos: number | null;
+  /** Retraso por tramos (mediana): antes de AWS y dentro de AWS. */
+  latenciaTramos: { fuente: number | null; nube: number | null };
   /** Intensidad en vivo por estación: grado (1–10), PGA (cm/s²) y hora local del dato. */
   intensidades: Record<string, { mmi: number; pga: number; t: number }>;
   desfaseReloj: number;
@@ -137,6 +139,7 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
   const [estaciones, setEstaciones] = useState<number | null>(null);
   const [modo, setModo] = useState<"vivo" | "demo">("demo");
   const [latenciaDatos, setLatenciaDatos] = useState<number | null>(null);
+  const [latenciaTramos, setLatenciaTramos] = useState<{ fuente: number | null; nube: number | null }>({ fuente: null, nube: null });
   const [intensidades, setIntensidades] = useState<Valor["intensidades"]>({});
   const [s, despachar] = useReducer(reducir, { e: estadoInicial, registro: {} });
   const [ahora, setAhora] = useState(() => Date.now() / 1000);
@@ -224,6 +227,8 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
           setEstaciones(m.estaciones_activas);
           if (m.modo) setModo(m.modo);
           setLatenciaDatos(m.latencia_datos_mediana_s);
+          setLatenciaTramos((v) => (v.fuente === (m.latencia_fuente_mediana_s ?? null) && v.nube === (m.latencia_nube_mediana_s ?? null) ? v
+            : { fuente: m.latencia_fuente_mediana_s ?? null, nube: m.latencia_nube_mediana_s ?? null }));
           setConexion("conectado");
         } else if (m.tipo === "estaciones") {
           const t = Date.now() / 1000;
@@ -450,7 +455,7 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
   const silenciar = useCallback(() => detenerSirenaMp3(), []);
 
   const valor: Valor = useMemo(() => ({
-    conexion, estaciones, modo, latenciaDatos, intensidades, ahora, alerta, escenario, prefs, cambiarPrefs, alertasActivas, pantallaEncendida,
+    conexion, estaciones, modo, latenciaDatos, latenciaTramos, intensidades, ahora, alerta, escenario, prefs, cambiarPrefs, alertasActivas, pantallaEncendida,
     activarAlertas, desactivarAlertas, sonidoListo, simular, repetir, detenerSimulacion, simulando, minimizada, minimizar, silenciar,
     simulacroPanel: escenario?.fuente === "panel",
     desfaseReloj: reloj.current.desfase,
@@ -459,7 +464,7 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     reconectar: () => setIntento((i) => i + 1),
     segundosS: (a: Alerta, c?: Lugar) => segundosParaS(a, c ?? prefs.ciudad, ahora),
     ubicacion, estadoUbicacion, pedirUbicacion, olvidarUbicacion,
-  }), [conexion, estaciones, modo, latenciaDatos, intensidades, ahora, alerta, escenario, prefs, cambiarPrefs, alertasActivas, pantallaEncendida,
+  }), [conexion, estaciones, modo, latenciaDatos, latenciaTramos, intensidades, ahora, alerta, escenario, prefs, cambiarPrefs, alertasActivas, pantallaEncendida,
     activarAlertas, desactivarAlertas, sonidoListo, simular, repetir, detenerSimulacion, simulando, minimizada, silenciar, s.registro, ubicacion, estadoUbicacion, pedirUbicacion, olvidarUbicacion]);
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }

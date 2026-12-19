@@ -7,12 +7,24 @@ Variables de entorno: STREAM, BUS (EventBridge), TABLA (DynamoDB), ESTACIONES (C
 Ruta rápida opcional: CONEXIONES (tabla DynamoDB de conexiones) y WS_ENDPOINT (URL de gestión del WebSocket).
 Con ellas, el detector envía la alerta directo a los navegadores, sin pasar por EventBridge ni Lambda
 (ahorra ~0,3–0,6 s, incluido el arranque en frío de Lambda). EventBridge sigue recibiendo todo para los demás canales.
+
+Optimizaciones del 19 de diciembre (cada una gana tiempo en la ruta crítica):
+- El cliente del WebSocket conserva hasta 128 conexiones HTTPS abiertas. Con el valor por defecto de botocore (10), en
+  cada alerta 54 de los 64 envíos simultáneos abrían una conexión TLS nueva y la descartaban. Medido en local con TLS:
+  300 teléfonos pasan de 0,54 s a 0,44 s; en la nube, cada conexión nueva además cuesta un viaje de red más.
+- EventBridge y DynamoDB se escriben en un hilo aparte, en orden. Antes el ciclo esperaba esas dos llamadas
+  (~50–150 ms) antes de seguir leyendo Kinesis, en plena actualización de la alerta.
+- La lista de conexiones se refresca en segundo plano: la alerta nunca espera un scan de DynamoDB.
+- Los registros de Kinesis se ordenan por estación y tiempo, y se descartan duplicados y solapes, que con PutRecords
+  pueden aparecer cuando se reintenta un envío.
+- Se mide la latencia por tramos: fuente (estación → Kinesis) y nube (Kinesis → detector), y viaja en el latido.
 """
 import json
-import numpy as np, logging, os, time
+import numpy as np, logging, os, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import boto3
+from botocore.config import Config
 from . import estaciones as E
 from .detector import Detector
 from . import intensidad
@@ -43,11 +55,18 @@ class Servicio:
         coords, self.sens = E.cargar(ruta_estaciones)
         self.det, self.asoc = Detector(coords), Asociador(coords)
         self.iters = {}
-        self.pool = ThreadPoolExecutor(max_workers=64)
+        self.pool = ThreadPoolExecutor(max_workers=128, thread_name_prefix="envio")     # post_to_connection
+        self.difusor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="difusion")  # un mensaje a todos
+        self.lento = ThreadPoolExecutor(max_workers=1, thread_name_prefix="catalogo")    # EventBridge + DynamoDB, en orden
         self.conexiones, self.ws, self._ids, self._ids_t = None, None, [], 0.0
+        self._ids_lock, self._refrescando = threading.Lock(), False
+        self.lat_fuente, self.lat_nube = [], []
         if os.environ.get("CONEXIONES") and os.environ.get("WS_ENDPOINT"):
             self.conexiones = boto3.resource("dynamodb", region_name=region).Table(os.environ["CONEXIONES"])
-            self.ws = boto3.client("apigatewaymanagementapi", endpoint_url=os.environ["WS_ENDPOINT"], region_name=region)
+            rapido = Config(max_pool_connections=128, tcp_keepalive=True, connect_timeout=2, read_timeout=3,
+                            retries={"max_attempts": 2, "mode": "standard"})
+            self.ws = boto3.client("apigatewaymanagementapi", endpoint_url=os.environ["WS_ENDPOINT"], region_name=region,
+                                   config=rapido)
         self.ultimo_latido = 0.0
         # modo de operación: "demo" (réplicas del 10 de agosto) o "vivo" (estaciones públicas por SeedLink). Se lee de
         # SSM cada 30 s, así se cambia sin redesplegar (scripts/vivo.sh)
@@ -67,30 +86,87 @@ class Servicio:
             nuevas += self.det.procesar(id_est, t0, fs, cuentas / self.sens[id_est])
         return nuevas
 
+    def procesar_lote(self, registros, ahora):
+        """Decodifica un lote de Kinesis y lo procesa en orden de tiempo por estación (PutRecords no garantiza el
+        orden si hubo reintentos). Mide la latencia de la fuente y de la nube con la hora de llegada a Kinesis."""
+        paquetes = []
+        for rec in registros:
+            llegada = rec.get("ApproximateArrivalTimestamp")
+            llegada = llegada.timestamp() if hasattr(llegada, "timestamp") else None
+            try:
+                trazas = de_miniseed(rec["Data"])
+            except Exception:  # noqa: BLE001 — un registro dañado no debe frenar a los demás
+                log.warning("registro ilegible (%d bytes)", len(rec["Data"])); continue
+            for id_est, cha, t0, fs, cuentas in trazas:
+                if not cha.endswith("Z") or id_est not in self.sens or len(cuentas) == 0:
+                    continue
+                paquetes.append((id_est, t0, fs, cuentas))
+                if llegada is not None:
+                    self.lat_fuente.append(llegada - (t0 + (len(cuentas) - 1) / fs))
+                    self.lat_nube.append(ahora - llegada)
+        paquetes.sort(key=lambda p: (p[0], p[1]))
+        nuevas = []
+        for id_est, t0, fs, cuentas in paquetes:
+            nuevas += self.det.procesar(id_est, t0, fs, cuentas / self.sens[id_est])
+        del self.lat_fuente[:-2000], self.lat_nube[:-2000]
+        return nuevas
+
     # ---------- ruta rápida al WebSocket
+    def _leer_conexiones(self):
+        ids, kw = [], {"ProjectionExpression": "id"}
+        while True:
+            r = self.conexiones.scan(**kw); ids += [i["id"] for i in r["Items"]]
+            if "LastEvaluatedKey" not in r: break
+            kw["ExclusiveStartKey"] = r["LastEvaluatedKey"]
+        with self._ids_lock:
+            self._ids, self._ids_t = ids, time.time()
+
+    def _refrescar_en_fondo(self):
+        if self._refrescando:
+            return
+        self._refrescando = True
+
+        def tarea():
+            try:
+                self._leer_conexiones()
+            except Exception:  # noqa: BLE001
+                log.exception("conexiones")
+            finally:
+                self._refrescando = False
+        threading.Thread(target=tarea, daemon=True).start()
+
     def _ids_conexiones(self):
+        """Lista de conexiones para difundir. Se refresca en segundo plano cada 5 s; solo si nunca se leyó (o tiene
+        más de 60 s) se espera la lectura. Las conexiones nuevas que aún no estén en la lista reciben la alerta por
+        la Lambda de respaldo."""
         if self.conexiones is None:
             return []
-        if time.time() - self._ids_t > 5.0:          # caché de 5 s: no consultar DynamoDB en plena alerta
-            ids, kw = [], {"ProjectionExpression": "id"}
-            while True:
-                r = self.conexiones.scan(**kw); ids += [i["id"] for i in r["Items"]]
-                if "LastEvaluatedKey" not in r: break
-                kw["ExclusiveStartKey"] = r["LastEvaluatedKey"]
-            self._ids, self._ids_t = ids, time.time()
-        return self._ids
+        edad = time.time() - self._ids_t
+        if edad > 60.0:
+            self._leer_conexiones()
+        elif edad > 5.0:
+            self._refrescar_en_fondo()
+        with self._ids_lock:
+            return list(self._ids)
 
     def _difundir(self, msg: dict):
         if self.ws is None:
             return 0
         datos = json.dumps(msg).encode()
+        idas = []
 
         def uno(cid):
             try:
                 self.ws.post_to_connection(ConnectionId=cid, Data=datos); return 1
-            except Exception:
+            except self.ws.exceptions.GoneException:
+                idas.append(cid); return 0
+            except Exception:  # noqa: BLE001
                 return 0
-        return sum(self.pool.map(uno, self._ids_conexiones()))
+        n = sum(self.pool.map(uno, self._ids_conexiones()))
+        if idas:                                     # no volver a intentar con teléfonos que ya se fueron
+            with self._ids_lock:
+                fuera = set(idas); self._ids = [c for c in self._ids if c not in fuera]
+        return n
 
     def reloj_datos(self, ahora):
         """Hasta dónde llegan los datos ya procesados: percentil 80 del fin de los paquetes recientes (robusto a una
@@ -120,8 +196,11 @@ class Servicio:
             return
         self.ultimo_latido = ahora
         lat = [ahora - e.t_fin for e in self.det.estado.values() if e.t_fin is not None and ahora - e.t_fin < 60]
-        self.pool.submit(self._difundir, {"tipo": "latido", "hora_servidor": ahora, "estaciones_activas": len(lat), "modo": self.modo,
-                                          "latencia_datos_mediana_s": round(float(sorted(lat)[len(lat) // 2]), 2) if lat else None})
+        med = lambda xs: round(float(np.median(xs)), 2) if xs else None   # noqa: E731
+        self.difusor.submit(self._difundir, {"tipo": "latido", "hora_servidor": ahora, "estaciones_activas": len(lat), "modo": self.modo,
+                                             "latencia_datos_mediana_s": med(lat),
+                                             "latencia_fuente_mediana_s": med(self.lat_fuente[-500:]),
+                                             "latencia_nube_mediana_s": med(self.lat_nube[-500:])})
 
     def intensidades(self, ahora, t_datos):
         """Intensidad instrumental de cada estación para el mapa en vivo (como GlobalQuake o JQuake).
@@ -140,16 +219,16 @@ class Servicio:
         self._ultimo_int = ahora
         for e in self.det.estado.values():
             e.pga_pico = e.pgv_pico = 0.0
-        self.pool.submit(self._difundir, {"tipo": "estaciones", "t": round(t_datos, 2), "e": datos})
+        self.difusor.submit(self._difundir, {"tipo": "estaciones", "t": round(t_datos, 2), "e": datos})
 
     def ciclo(self):
         t_ini = time.time(); n_reg = 0
-        nuevas = []
+        registros = []
         for sh, it in list(self.iters.items()):
             r = self.kin.get_records(ShardIterator=it, Limit=1000)
             self.iters[sh] = r["NextShardIterator"]
-            for rec in r["Records"]:
-                nuevas += self.procesar_registro(rec["Data"]); n_reg += 1
+            registros += r["Records"]; n_reg += len(r["Records"])
+        nuevas = self.procesar_lote(registros, time.time())
         ahora = self.reloj()
         t_datos = self.reloj_datos(ahora)
         activas = [k for k, e in self.det.estado.items() if e.t_fin is not None and t_datos - e.t_fin < 15]
@@ -169,7 +248,10 @@ class Servicio:
         self._stats = getattr(self, "_stats", [0, 0.0, 0.0, time.time()])
         st = self._stats; st[0] += n_reg; st[1] = max(st[1], dur); st[2] += dur
         if time.time() - st[3] > 10:      # cada 10 s: carga del detector, para vigilar que no se atrase
-            log.warning("CARGA registros=%d ciclo_max=%.3fs ocupacion=%.0f%%", st[0], st[1], 100 * st[2] / (time.time() - st[3]))
+            log.warning("CARGA registros=%d ciclo_max=%.3fs ocupacion=%.0f%% latencia_fuente=%s nube=%s", st[0], st[1],
+                        100 * st[2] / (time.time() - st[3]),
+                        round(float(np.median(self.lat_fuente[-500:])), 2) if self.lat_fuente else "-",
+                        round(float(np.median(self.lat_nube[-500:])), 3) if self.lat_nube else "-")
             self._stats = [0, 0.0, 0.0, time.time()]
         for s in cambios:
             log.warning("ALERTA id=%s v%d %s est=%d t_desde_origen=%.1fs", s.id, s.version,
@@ -187,14 +269,23 @@ class Servicio:
         sismo = _sin_nan(sismo)
         cuerpo = json.dumps(sismo, allow_nan=False)        # JSON estricto: los navegadores rechazan NaN
         # 1) ruta rápida: directo a los navegadores, en paralelo con todo lo demás
-        self.pool.submit(self._difundir, {"tipo": "sismo", "ruta": "directa", **sismo})
-        # 2) EventBridge (otros canales y la Lambda de difusión como respaldo)
+        self.difusor.submit(self._difundir, {"tipo": "sismo", "ruta": "directa", **sismo})
+        # 2) y 3) EventBridge (otros canales y la Lambda de respaldo) y catálogo, en un hilo aparte y en orden: el ciclo
+        # sigue leyendo Kinesis y la siguiente versión de la alerta no espera estas llamadas
+        self.lento.submit(self._publicar_lento, sismo, cuerpo)
+        # métrica en formato EMF: CloudWatch la convierte en métrica sin llamadas extra
+        print(json.dumps({"_aws": {"Timestamp": int(ahora * 1000), "CloudWatchMetrics": [{
+            "Namespace": "SismoAlerta", "Dimensions": [[]],
+            "Metrics": [{"Name": "LatenciaAlertaS", "Unit": "Seconds"}]}]},
+            "LatenciaAlertaS": sismo["latencia_desde_origen_s"], "id": sismo["id"], "version": sismo["version"]}))
+        log.warning("SISMO %s v%d M%s %.2f,%.2f", sismo["id"], sismo["version"], sismo["magnitud"], sismo["lat"], sismo["lon"])
+
+    def _publicar_lento(self, sismo, cuerpo):
         try:
             self.ev.put_events(Entries=[dict(Source="sismoalerta.detector", DetailType="SismoDetectado",
                                              Detail=cuerpo, EventBusName=self.bus)])
         except Exception:
             log.exception("EventBridge falló para %s v%d", sismo["id"], sismo["version"])
-        # 3) catálogo en DynamoDB
         if self.ddb is not None:
             try:
                 item = json.loads(cuerpo, parse_float=Decimal)
@@ -202,12 +293,10 @@ class Servicio:
                 self.ddb.put_item(Item=item)
             except Exception:
                 log.exception("DynamoDB falló para %s v%d", sismo["id"], sismo["version"])
-        # métrica en formato EMF: CloudWatch la convierte en métrica sin llamadas extra
-        print(json.dumps({"_aws": {"Timestamp": int(ahora * 1000), "CloudWatchMetrics": [{
-            "Namespace": "SismoAlerta", "Dimensions": [[]],
-            "Metrics": [{"Name": "LatenciaAlertaS", "Unit": "Seconds"}]}]},
-            "LatenciaAlertaS": sismo["latencia_desde_origen_s"], "id": sismo["id"], "version": sismo["version"]}))
-        log.warning("SISMO %s v%d M%s %.2f,%.2f", sismo["id"], sismo["version"], sismo["magnitud"], sismo["lat"], sismo["lon"])
+
+    def vaciar(self):
+        """Espera a que terminen las publicaciones pendientes (pruebas y apagado)."""
+        self.lento.submit(lambda: None).result()
 
     def correr(self, tipo="LATEST"):
         self._iniciar_iteradores(tipo)

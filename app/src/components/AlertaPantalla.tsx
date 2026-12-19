@@ -1,4 +1,3 @@
-import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import { useSismo } from "../hooks/SismoAlerta";
 import { useMapaVivo } from "../hooks/useMapaVivo";
@@ -21,15 +20,13 @@ export function AlertaPantalla() {
     return () => window.removeEventListener("keydown", esc);
   }, [visible, alerta, minimizar]);
   return (
-    <AnimatePresence>
-      {visible && alerta && (
-        <motion.div key="alerta" role="alertdialog" aria-modal="true" aria-labelledby="titulo-alerta"
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-[60] overflow-y-auto bg-noche">
-          <Contenido a={alerta} />
-        </motion.div>
-      )}
-    </AnimatePresence>
+    // aparece con un fundido de CSS (sin librería de animación: la pantalla de alerta no espera a nada)
+    visible && alerta ? (
+      <div key="alerta" role="alertdialog" aria-modal="true" aria-labelledby="titulo-alerta"
+        className="aparecer-alerta fixed inset-0 z-[60] overflow-y-auto bg-noche">
+        <Contenido a={alerta} />
+      </div>
+    ) : null
   );
 }
 

@@ -2,9 +2,13 @@
 import json, os
 from concurrent.futures import ThreadPoolExecutor
 import boto3
+from botocore.config import Config
 
 tabla = boto3.resource("dynamodb").Table(os.environ["CONEXIONES"])
-api = boto3.client("apigatewaymanagementapi", endpoint_url=os.environ["ENDPOINT"])
+# 32 conexiones HTTPS reutilizables, una por hilo (por defecto botocore guarda 10 y abre conexiones TLS nuevas)
+api = boto3.client("apigatewaymanagementapi", endpoint_url=os.environ["ENDPOINT"],
+                   config=Config(max_pool_connections=32, tcp_keepalive=True, connect_timeout=2, read_timeout=3,
+                                 retries={"max_attempts": 2, "mode": "standard"}))
 
 
 def handler(event, context):

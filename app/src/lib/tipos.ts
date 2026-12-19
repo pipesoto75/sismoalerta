@@ -10,6 +10,9 @@ export interface Latido {
   hora_servidor: number;          // segundos Unix del servidor
   estaciones_activas: number;
   latencia_datos_mediana_s: number | null;
+  /** Tramos del retraso: desde la estación hasta que entra a AWS, y dentro de AWS hasta el detector. */
+  latencia_fuente_mediana_s?: number | null;
+  latencia_nube_mediana_s?: number | null;
   /** "vivo": estaciones públicas en tiempo real; "demo": réplicas. */
   modo?: "vivo" | "demo";
 }

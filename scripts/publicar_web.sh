@@ -56,13 +56,48 @@ cd ..
 APP_ID="$(python3 -c "import json;print(json.load(open('salidas-web.json'))['appId'])" 2>/dev/null || true)"
 # las rutas de React (/10-de-agosto, /charla...) se sirven con index.html; los archivos (sirena .mp3, sismogramas .bin) no
 REGLAS='[{"source":"</^[^.]+$|\\.(?!(css|gif|ico|jpg|jpeg|js|png|txt|svg|woff|woff2|ttf|map|json|webmanifest|webp|mp3|bin|xml)$)([^.]+$)/>","target":"/index.html","status":"200"}]'
+# Cabeceras de seguridad y de caché (se prueban en local con la misma política antes de cada versión):
+# - CSP: la página solo carga código propio y solo se conecta con la API y el WebSocket de AWS, EarthScope y el USGS.
+#   Si alguien lograra inyectar HTML, el navegador no ejecutaría scripts ajenos ni enviaría datos a otros sitios.
+# - frame-ancestors 'none' / X-Frame-Options: nadie puede meter la app en un iframe para engañar con clics.
+# - HSTS: el navegador nunca vuelve a abrir sismoalerta.co por HTTP.
+# - /assets/* lleva el hash en el nombre: caché de un año (las visitas siguientes no vuelven a descargar 200 KB).
+# - sw.js e index.html sin caché, para que una versión nueva llegue de inmediato.
+CSP="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob: data:; connect-src 'self' https://*.execute-api.us-east-2.amazonaws.com wss://*.execute-api.us-east-2.amazonaws.com https://service.earthscope.org https://earthquake.usgs.gov; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
+CABECERAS="customHeaders:
+  - pattern: '**'
+    headers:
+      - key: 'Content-Security-Policy'
+        value: \"$CSP\"
+      - key: 'Strict-Transport-Security'
+        value: 'max-age=31536000; includeSubDomains'
+      - key: 'X-Content-Type-Options'
+        value: 'nosniff'
+      - key: 'X-Frame-Options'
+        value: 'DENY'
+      - key: 'Referrer-Policy'
+        value: 'strict-origin-when-cross-origin'
+      - key: 'Permissions-Policy'
+        value: 'geolocation=(self), camera=(), microphone=(), payment=(), usb=()'
+  - pattern: 'assets/**'
+    headers:
+      - key: 'Cache-Control'
+        value: 'public, max-age=31536000, immutable'
+  - pattern: 'sw.js'
+    headers:
+      - key: 'Cache-Control'
+        value: 'no-cache'
+  - pattern: 'index.html'
+    headers:
+      - key: 'Cache-Control'
+        value: 'no-cache'"
 if [ -n "$APP_ID" ]; then
-  aws amplify update-app --region "$REGION" --app-id "$APP_ID" --custom-rules "$REGLAS" > /dev/null
+  aws amplify update-app --region "$REGION" --app-id "$APP_ID" --custom-rules "$REGLAS" --custom-headers "$CABECERAS" > /dev/null
 fi
 if [ -z "$APP_ID" ]; then
   echo "== Creando la app en Amplify"
   APP_ID="$(aws amplify create-app --region "$REGION" --name sismoalerta --platform WEB \
-    --custom-rules "$REGLAS" --query app.appId --output text)"
+    --custom-rules "$REGLAS" --custom-headers "$CABECERAS" --query app.appId --output text)"
   aws amplify create-branch --region "$REGION" --app-id "$APP_ID" --branch-name main --stage PRODUCTION > /dev/null
   echo "{\"appId\": \"$APP_ID\", \"region\": \"$REGION\"}" > salidas-web.json
 fi

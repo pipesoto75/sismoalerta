@@ -2,6 +2,22 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Ganarle segundos al sismo (19 de diciembre)
+
+Presupuesto de latencia completo y resultados en `docs/latencia.md`.
+
+- **Ingesta:** reenvía el registro miniSEED tal cual, sin decodificarlo ni volver a codificarlo, y envía a Kinesis en
+  lotes desde otro hilo. La lectura de SeedLink ya no espera a AWS, así que no se atrasa en un sismo fuerte. Cada
+  minuto deja en el registro la latencia de cada estación.
+- **Detector:** tras un hueco corto, la estación vuelve a vigilar en 5 s y no en 30 s. Los paquetes repetidos o
+  desordenados ya no se procesan dos veces. EventBridge y DynamoDB no frenan el ciclo.
+- **Difusión:** conexiones HTTPS reutilizadas (128), lista de teléfonos refrescada en segundo plano y conexiones cerradas
+  descartadas. La Lambda de respaldo también reutiliza sus conexiones.
+- **Monitor:** aviso de cobertura limitada, con cifras calculadas: cuántas estaciones públicas hay, cuántas son del SGC
+  y si alguna está en el Eje Cafetero. Además muestra el retraso por tramos: hasta llegar a AWS y dentro de AWS.
+- **Web:** la pantalla de alerta ya no usa librería de animación (paquete inicial: 263 KB → 207 KB comprimido).
+  Cabeceras de seguridad (CSP, HSTS, anti-iframe, Permissions-Policy) y caché de un año para los archivos con hash.
+
 ## Sismogramas simulados y monitor en vivo tras desplegar (19 de diciembre)
 
 - **Sismogramas sintéticos en las simulaciones.** Al simular un sismo, cada estación tiene su sismograma calculado
