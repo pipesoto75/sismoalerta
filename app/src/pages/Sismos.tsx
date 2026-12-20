@@ -8,6 +8,7 @@ import { fmt } from "../components/ui";
 import { distanciaGrados, KM_POR_GRADO } from "../lib/tiempos";
 import type { SismoCatalogo } from "../lib/catalogoSgc";
 import { catalogoUsgs } from "../lib/catalogoUsgs";
+import { mezclarCatalogos, origenCorto, type SismoMezcla } from "../lib/mezcla";
 import { LIMITES } from "../lib/lugares";
 import { transicion } from "../lib/transicion";
 
@@ -50,11 +51,12 @@ export default function Sismos() {
   const [elegido, setElegido] = useState<string | null>(() => new URLSearchParams(location.search).get("id")?.slice(0, 40) ?? null);
   const [hoja, setHoja] = useState<PosHoja>("media");
   const [soloColombia, setSoloColombia] = useState(true);
-  /** «auto»: SGC si responde, si no EMSC y luego USGS. «usgs»: solo el catálogo del USGS (se filtra a Colombia). */
-  const [fuente, setFuente] = useState<"auto" | "usgs">("auto");
+  /** «auto»: SGC si responde, si no EMSC y luego USGS. «usgs»: solo el catálogo del USGS (se filtra a Colombia).
+   *  «mixto»: el SGC para Colombia y el USGS para el resto, sin repetir los sismos que salen en los dos. */
+  const [fuente, setFuente] = useState<"auto" | "usgs" | "mixto">("auto");
 
-  // el USGS sin «Solo Colombia» se consulta para todo el planeta (la lista los muestra; el mapa, solo la región)
-  const mundial = fuente === "usgs" && !soloColombia;
+  // el USGS sin «Solo Colombia» se consulta para todo el planeta
+  const mundial = fuente !== "auto" && !soloColombia;
 
   // al cambiar cualquier filtro, la lista vuelve al principio (si no, queda un espacio vacío donde estaba el scroll)
   const inicioLista = useRef<HTMLDivElement>(null);
@@ -100,6 +102,31 @@ export default function Sismos() {
         const sismos = await catalogoUsgs(dias, mmin, ctl.signal, mundial).finally(() => clearTimeout(plazo));
         if (vivo) guardar({ fuente: nombre, actualizado: Date.now() / 1000, dias, mmin, sismos });
       };
+      const sgcApi = async (): Promise<Catalogo> => {
+        if (!URL_API) throw new Error("sin API");
+        const ctl = new AbortController();
+        const plazo = setTimeout(() => ctl.abort(), 20000);
+        const r = await fetch(`${URL_API.replace(/\/$/, "")}/sismos?dias=${dias}&mmin=${mmin}&fuente=auto`, { signal: ctl.signal })
+          .finally(() => clearTimeout(plazo));
+        if (!r.ok) throw new Error(String(r.status));
+        return (await r.json()) as Catalogo;
+      };
+      // SGC + USGS: los dos a la vez; si uno falla, se muestra el otro
+      if (fuente === "mixto") {
+        const ctl = new AbortController();
+        const plazo = setTimeout(() => ctl.abort(), 12000);
+        const [a, b] = await Promise.allSettled([sgcApi(), catalogoUsgs(dias, mmin, ctl.signal, mundial).finally(() => clearTimeout(plazo))]);
+        if (!vivo) return;
+        try {
+          if (a.status === "rejected" && b.status === "rejected") throw new Error("sin datos");
+          const sgc = a.status === "fulfilled" ? a.value : null, us = b.status === "fulfilled" ? b.value : [];
+          const nombre = sgc ? `${origenCorto(sgc.fuente)} + USGS` : "USGS (el SGC no respondió)";
+          guardar({ fuente: nombre, actualizado: Date.now() / 1000, dias, mmin,
+            sismos: mezclarCatalogos(sgc?.sismos ?? [], sgc ? origenCorto(sgc.fuente) : "SGC", us) });
+        } catch { fallo("No se pudo consultar el catálogo. Se muestra lo último guardado, si hay."); }
+        finally { setCargando(false); }
+        return;
+      }
       // USGS: directo desde el navegador (no depende de la API propia)
       if (fuente === "usgs") {
         try { await usgs(mundial ? "USGS (todo el mundo)" : "USGS"); }
@@ -188,7 +215,7 @@ export default function Sismos() {
         ))}
       </div>
       <div className="flex overflow-hidden rounded-md border border-borde" role="group" aria-label="Fuente del catálogo">
-        {([["auto", "SGC"], ["usgs", "USGS"]] as const).map(([k, txt]) => (
+        {([["auto", "SGC"], ["usgs", "USGS"], ["mixto", "SGC + USGS"]] as const).map(([k, txt]) => (
           <button key={k} type="button" aria-pressed={fuente === k}
             onClick={() => { setFuente(k); setElegido(null); if (k === "usgs") setSoloColombia(true); }}
             className={`min-h-[36px] px-3 text-[13.5px] ${fuente === k ? "bg-hueso text-noche" : "text-hueso/65"}`}>{txt}</button>
@@ -274,7 +301,8 @@ export default function Sismos() {
               <span data-vt="mag"><Magnitud m={q.mag} prof={q.prof} /></span>
               <span className="min-w-0 flex-1">
                 <span data-vt="lugar" className="block w-fit max-w-full truncate text-[14.5px]">{q.lugar || "Sin nombre de lugar"}</span>
-                <span className="block text-[12.5px] text-hueso/50">{hace(s.ahora - q.t)} · {fmt(q.prof, 0)} km de profundidad{!enRegion(q) && " · lejos de Colombia"}</span>
+                <span className="block text-[12.5px] text-hueso/50">{hace(s.ahora - q.t)} · {fmt(q.prof, 0)} km de profundidad{!enRegion(q) && " · lejos de Colombia"}
+                  {fuente === "mixto" && (q as SismoMezcla).origen && <span className="ml-1.5 rounded-sm border border-borde px-1 font-mono text-[10.5px] text-hueso/60">{(q as SismoMezcla).origen}</span>}</span>
               </span>
             </button>
           </li>
@@ -292,6 +320,7 @@ export default function Sismos() {
       </div>
       {cat && (
         <p className="text-[12px] leading-snug text-hueso/55">
+          {fuente === "mixto" && <>Se combinan dos catálogos: el del SGC para Colombia y el del USGS para el resto; si un sismo aparece en los dos (menos de 90 s y 150 km de diferencia) se muestra el del SGC. </>}
           Fuente: {cat.fuente}{cat.fuente === "Servicio Geológico Colombiano" ? " (feeds públicas de su página de sismos)" : ""}.{dias > 5 && cat.fuente === "Servicio Geológico Colombiano" && " Para más de 5 días el SGC publica solo los sismos destacados."}{!cat.fuente.startsWith("Servicio") && (cat.sismos.some((q) => /^SGC/i.test(q.agencia ?? ""))
             ? ` ${cat.sismos.filter((q) => /^SGC/i.test(q.agencia ?? "")).length} de ${cat.sismos.length} sismos los calculó el SGC y los reenvió al EMSC; los demás son de otras agencias.`
             : ` Las magnitudes y lugares del ${cat.fuente.split(" ")[0]} pueden diferir de los del SGC.`)} Localizaciones y magnitudes preliminares: pueden cambiar cuando el SGC las revisa. Se actualiza cada minuto
