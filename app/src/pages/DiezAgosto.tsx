@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRecordado } from "../lib/recordar";
 import { useMenosMovimiento } from "../lib/movimiento";
 import diezago from "../data/diezago.json";
 import sismogramas from "../data/sismogramas.json";
@@ -44,11 +45,11 @@ const HITOS = [
 export default function DiezAgosto() {
   const { prefs, cambiarPrefs, ubicacion } = useSismo();
   const reducir = useMenosMovimiento();
-  const [t, setT] = useState(T_MIN);
-  const [sisElegida, setSisElegida] = useState(CERCANAS[0]);
+  const [t, setT] = useRecordado("diezago.t", T_MIN);
+  const [sisElegida, setSisElegida] = useRecordado("diezago.estacion", CERCANAS[0]);
   const [jugando, setJugando] = useState(false);
-  const [vel, setVel] = useState(1);
-  const [encuadre, setEncuadre] = useState<"eje" | "colombia">("colombia");
+  const [vel, setVel] = useRecordado("diezago.vel", 1);
+  const [encuadre, setEncuadre] = useRecordado<"eje" | "colombia">("diezago.encuadre", "colombia");
   const ultimo = useRef<number | null>(null);
 
   useEffect(() => {

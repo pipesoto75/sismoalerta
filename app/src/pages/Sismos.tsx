@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRecordado } from "../lib/recordar";
 import { Link } from "react-router-dom";
 import { URL_API, useSismo } from "../hooks/SismoAlerta";
 import { MapaMonitor, colorProfundidad, RANGOS_PROFUNDIDAD } from "../components/MapaMonitor";
@@ -42,18 +43,19 @@ function hace(seg: number) {
 export default function Sismos() {
   const s = useSismo();
   const movil = useEsMovil();
-  const [dias, setDias] = useState(5);
-  const [mmin, setMmin] = useState(2);
+  const [dias, setDias] = useRecordado("sismos.dias", 5);
+  const [mmin, setMmin] = useRecordado("sismos.mmin", 2);
   const [cat, setCat] = useState<Catalogo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
   // /sismos?id=… (desde la notificación de un sismo nuevo) abre ese sismo
-  const [elegido, setElegido] = useState<string | null>(() => new URLSearchParams(location.search).get("id")?.slice(0, 40) ?? null);
-  const [hoja, setHoja] = useState<PosHoja>("media");
-  const [soloColombia, setSoloColombia] = useState(true);
+  const idUrl = new URLSearchParams(location.search).get("id")?.slice(0, 40) ?? null;
+  const [elegido, setElegido] = useRecordado<string | null>("sismos.elegido", idUrl, !!idUrl);
+  const [hoja, setHoja] = useRecordado<PosHoja>("sismos.hoja", "media");
+  const [soloColombia, setSoloColombia] = useRecordado("sismos.soloColombia", true);
   /** «auto»: SGC si responde, si no EMSC y luego USGS. «usgs»: solo el catálogo del USGS (se filtra a Colombia).
    *  «mixto»: el SGC para Colombia y el USGS para el resto, sin repetir los sismos que salen en los dos. */
-  const [fuente, setFuente] = useState<"auto" | "usgs" | "mixto">("auto");
+  const [fuente, setFuente] = useRecordado<"auto" | "usgs" | "mixto">("sismos.fuente", "auto");
 
   // el USGS sin «Solo Colombia» se consulta para todo el planeta
   const mundial = fuente !== "auto" && !soloColombia;
@@ -333,7 +335,7 @@ export default function Sismos() {
 
   const mapa = (margen: number) => (
     <MapaMonitor className="h-full w-full" sinEstaciones sismos={enMapa} sismoElegido={elegido} onSismo={(id) => { setElegido(id); if (movil) setHoja("media"); }}
-      usuario={s.ubicacion} margenInferior={margen} seguir={sel} seguirId={elegido} volverAlSoltar={false} titulo="Mapa de los sismos recientes" mundial />
+      usuario={s.ubicacion} margenInferior={margen} seguir={sel} seguirId={elegido} volverAlSoltar={false} titulo="Mapa de los sismos recientes" mundial recordarVista="sismos" />
   );
 
   if (movil) {

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useRecordado } from "../lib/recordar";
 import { Link } from "react-router-dom";
 import { useSismo } from "../hooks/SismoAlerta";
 import { useMapaVivo } from "../hooks/useMapaVivo";
@@ -48,9 +49,9 @@ export default function Monitor() {
     : s.escenario.repeticion ? Math.round(vivo.t * 4) / 4 : Math.round((s.ahora - s.escenario.origen) * 4) / 4;
 
   const movil = useEsMovil();
-  const [hoja, setHoja] = useState<PosHoja>("baja");
+  const [hoja, setHoja] = useRecordado<PosHoja>("monitor.hoja", "baja");
   const mundo = useSismosMundo();
-  const [elegido, setElegido] = useState<string | null>(null);
+  const [elegido, setElegido] = useRecordado<string | null>("monitor.elegido", null);
   const sel = s.escenario ? null : mundo.find((q) => q.id === elegido) ?? null;
   // durante una repetición o simulación no se muestran, para no confundirlos con el sismo en curso
   const sismosMapa = useMemo(() => (s.escenario ? [] : mundo.map((q) => ({ ...q,
@@ -81,7 +82,7 @@ export default function Monitor() {
       epicentro={vivo.epicentro} epicentroReal={vivo.epicentroReal} usuario={s.ubicacion} margenInferior={margen} enLinea={vivo.enLinea}
       ciudadDestacada={s.prefs.ciudad} etiquetasCiudad={etiquetas} ciudadesSacudidas={sacudidas} convenciones="compactas" rotularPga
       seguir={vivo.epicentroReal ?? vivo.epicentro ?? null} seguirId={s.escenario?.id ?? (s.alerta && s.alerta.fase !== "cancelada" ? s.alerta.id : null)}
-      onSismograma={setSis} titulo="Monitor en vivo de las estaciones sismológicas de Colombia" mundial sismos={sismosMapa}
+      onSismograma={setSis} titulo="Monitor en vivo de las estaciones sismológicas de Colombia" mundial recordarVista="monitor" sismos={sismosMapa}
       sismoElegido={sel?.id ?? null} onSismo={setElegido}>
       {sel && <FichaSismo q={sel} ahora={s.ahora} usuario={s.ubicacion} onCerrar={() => setElegido(null)} />}
     </MapaMonitor>

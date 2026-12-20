@@ -5,6 +5,7 @@ import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import { interpolateZoom } from "d3-interpolate";
 import { useMenosMovimiento } from "../lib/movimiento";
+import { guardarRecordado, leerRecordado } from "../lib/recordar";
 import type { Feature, FeatureCollection, Polygon } from "geojson";
 import paises from "../data/paises.json";
 import { cargarMundo, type Mundo } from "../lib/mundo";
@@ -63,6 +64,8 @@ export interface PropsMapa {
   seguirId?: string | null;
   /** Si deja de haber algo que seguir, volver a la vista inicial (true) o quedarse donde está (false, catálogo). */
   volverAlSoltar?: boolean;
+  /** Si existe, la vista (centro y zoom) se recuerda con esta clave: al volver a la pestaña el mapa sigue donde estaba. */
+  recordarVista?: string;
   /** Si existe, la ficha de la estación ofrece abrir su sismograma. */
   onSismograma?: (id: string) => void;
   /** Espacio tapado abajo (p. ej. por la hoja del celular): los controles del mapa suben esa cantidad. */
@@ -89,19 +92,20 @@ export const RANGOS_PROFUNDIDAD = [
 export function MapaMonitor({
   encuadre = "colombia", intensidades = {}, pgas = {}, frentes, epicentro, epicentroReal, usuario, etiquetaUsuario = "Usted", puntos = [],
   ciudadDestacada, etiquetasCiudad = {}, ciudadesSacudidas = [], onElegir, className = "", titulo = "Mapa sísmico de Colombia",
-  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma, margenInferior = 0, sismos = [], sismoElegido = null, onSismo, sinEstaciones = false, enLinea, mundial = false, volverAlSoltar = true,
+  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma, margenInferior = 0, sismos = [], sismoElegido = null, onSismo, sinEstaciones = false, enLinea, mundial = false, volverAlSoltar = true, recordarVista,
 }: PropsMapa) {
   const menosMovimiento = useMenosMovimiento();
   const animacion = useRef(0);
   const caja = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const zRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
-  const [tam, setTam] = useState({ w: 800, h: 900 });
+  const [tam, setTam] = useState({ medido: false, w: 800, h: 900 });
   const [zt, setZt] = useState<ZoomTransform>(zoomIdentity);
   const idBase = useId().replace(/:/g, "");
   // vuelta al mundo: si el centro de la vista se sale del mundo por un lado, se corre una vuelta completa (el mapa se
   // dibuja tres veces seguidas, así que el salto no se nota). Lo usa el evento "end" del zoom.
   const vuelta = useRef<(t: ZoomTransform) => void>(() => {});
+  const recordar = useRef<(t: ZoomTransform) => void>(() => {});
   // Mientras se arrastra o se pellizca, el mapa se mueve escribiendo la transformación directo en el SVG (sin pasar por
   // React, que redibujaría cientos de elementos en cada cuadro y lo hacía sentir trabado). Al soltar se actualiza el
   // estado, y con él el tamaño de los símbolos y los rótulos de los bordes.
@@ -123,7 +127,7 @@ export function MapaMonitor({
   useEffect(() => {
     const el = caja.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setTam({ w: Math.max(260, e.contentRect.width), h: Math.max(240, e.contentRect.height) }));
+    const ro = new ResizeObserver(([e]) => setTam({ medido: true, w: Math.max(260, e.contentRect.width), h: Math.max(240, e.contentRect.height) }));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -147,7 +151,7 @@ export function MapaMonitor({
         // con la rueda no hay "fin" claro: se confirma en el siguiente cuadro sin movimiento
         if (ev.sourceEvent?.type === "wheel") { cancelAnimationFrame(cuadro); cuadro = requestAnimationFrame(() => setZt(ev.transform)); }
       })
-      .on("end", (ev) => { bordes.current?.setAttribute("opacity", "1"); setZt(ev.transform); vuelta.current(ev.transform); });
+      .on("end", (ev) => { bordes.current?.setAttribute("opacity", "1"); setZt(ev.transform); vuelta.current(ev.transform); recordar.current(ev.transform); });
     zRef.current = z;
     const el = svg.current;
     select(el).call(z).on("dblclick.zoom", null);
@@ -210,7 +214,27 @@ export function MapaMonitor({
   }, [paso, mundial]);
 
   const seguido = useRef<string | null>(null);
+  // vista recordada: centro geográfico y zoom absoluto (independiente del tamaño de la pantalla)
+  recordar.current = (t: ZoomTransform) => {
+    if (!recordarVista || !tam.medido || !restaurado.current) return;   // no pisar lo guardado antes de restaurarlo
+    const c = proy.invert?.(t.invert([tam.w / 2, (tam.h - margenInferior) / 2]));
+    if (c && c.every(Number.isFinite)) guardarRecordado(`mapa.${recordarVista}`, { lon: c[0], lat: c[1], k: t.k * proy.scale() });
+  };
+  const restaurado = useRef(false);
   useEffect(() => {
+    if (restaurado.current || !recordarVista || !tam.medido || !svg.current || !zRef.current) return;
+    restaurado.current = true;
+    const v = leerRecordado<{ lon: number; lat: number; k: number }>(`mapa.${recordarVista}`);
+    if (!v || ![v.lon, v.lat, v.k].every(Number.isFinite)) return;
+    const [x, y] = proy([v.lon, v.lat]) ?? [tam.w / 2, tam.h / 2];
+    const k = v.k / proy.scale();
+    cancelAnimationFrame(animacion.current);
+    // lo que ya estaba siguiendo (el sismo elegido) no vuelve a volar: el mapa queda donde se dejó
+    seguido.current = seguir ? (seguirId ?? `${seguir.lat.toFixed(1)},${seguir.lon.toFixed(1)}`) : null;
+    select(svg.current).call(zRef.current.transform, zoomIdentity.translate(tam.w / 2 - x * k, (tam.h - margenInferior) / 2 - y * k).scale(k));
+  }, [tam, proy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!tam.medido) return;            // antes de medir el mapa, cualquier vuelo apuntaría mal
     const clave = seguir ? (seguirId ?? `${seguir.lat.toFixed(1)},${seguir.lon.toFixed(1)}`) : null;
     if (clave === seguido.current) return;
     seguido.current = clave;

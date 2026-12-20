@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRecordado } from "../lib/recordar";
 import { transicion } from "../lib/transicion";
 import { useSearchParams } from "react-router-dom";
 import { useSismo } from "../hooks/SismoAlerta";
@@ -35,15 +36,15 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
     if (![lat, lon, prof, mag].every(Number.isFinite) || lat < LIMITES.lat[0] || lat > LIMITES.lat[1] || lon < LIMITES.lon[0] || lon > LIMITES.lon[1]) return null;
     return { lat, lon, prof: Math.round(Math.min(300, Math.max(1, prof))), mag: Math.min(9, Math.max(3, mag)), nombre: (params.get("nombre") ?? "Sismo del catálogo").slice(0, 60) };
   })();
-  const [modo, setModo] = useState<"historico" | "propio">(desdeUrl ? "propio" : "historico");
-  const [esc, setEsc] = useState<Escenario>(desdeUrl ?? { ...PRESETS[0] });
-  const [obs, setObs] = useState<Observador>({ tipo: "yo" });
-  const [toque, setToque] = useState<Toque>("epicentro");
+  const [modo, setModo] = useRecordado<"historico" | "propio">("sim.modo", desdeUrl ? "propio" : "historico", !!desdeUrl);
+  const [esc, setEsc] = useRecordado<Escenario>("sim.escenario", desdeUrl ?? { ...PRESETS[0] }, !!desdeUrl);
+  const [obs, setObs] = useRecordado<Observador>("sim.observador", { tipo: "yo" });
+  const [toque, setToque] = useRecordado<Toque>("sim.toque", "epicentro");
   const [t, setT] = useState<number | null>(null);         // null: vista de intensidades máximas
   const [jugando, setJugando] = useState(false);
-  const [conAlerta, setConAlerta] = useState(true);
+  const [conAlerta, setConAlerta] = useRecordado("sim.conAlerta", true);
   const movil = useEsMovil();
-  const [hoja, setHoja] = useState<PosHoja>("media");
+  const [hoja, setHoja] = useRecordado<PosHoja>("sim.hoja", "media");
   const hojaAlto: Record<PosHoja, number> = { baja: enviarATodos ? 236 : 186, media: 0, alta: 0 };
   const [envio, setEnvio] = useState("");
   const [confirmar, setConfirmar] = useState(false);
@@ -142,7 +143,7 @@ export function Simulador({ enviarATodos, alto = "lg:h-[calc(100dvh-56px-var(--f
   };
 
   const mapa = (margen: number) => (
-        <MapaMonitor className="h-full w-full" intensidades={mmi} pgas={pga} frentes={frentes}
+        <MapaMonitor className="h-full w-full" recordarVista="simulador" intensidades={mmi} pgas={pga} frentes={frentes}
           epicentro={esc} usuario={punto} etiquetaUsuario={obs.tipo === "yo" ? "Usted" : "Su punto"} ciudadDestacada={obs.tipo === "lugar" ? obs.nombre : undefined}
           etiquetasCiudad={t === null ? etiquetas : {}} onElegir={elegirEnMapa}
           titulo="Mapa del simulador: toque para poner el epicentro" rotularPga convenciones margenInferior={margen}
