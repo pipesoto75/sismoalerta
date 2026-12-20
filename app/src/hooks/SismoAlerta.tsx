@@ -10,7 +10,7 @@ import { CIUDADES, type Alerta, type Lugar, type MensajeSismo } from "../lib/tip
 import { dentroDeColombia, paraPanel, redondear, type Posicion } from "../lib/ubicacion";
 import type { Escenario } from "../lib/escenario";
 import diezago from "../data/diezago.json";
-import { cargarRepeticion } from "../lib/repeticion";
+import { cargarRepeticion, repeticionCargada } from "../lib/repeticion";
 
 export const URL_WS: string = import.meta.env.VITE_WS_URL || "wss://djzasw11r9.execute-api.us-east-2.amazonaws.com/demo";
 export const URL_API: string = import.meta.env.VITE_API_URL || "";
@@ -188,7 +188,10 @@ export function SismoAlertaProvider({ children }: { children: ReactNode }) {
     setSimulando(true);
     minimizar(null);
     const cancelar = reproducir(msgs, () => reloj.current.ahora(), recibir);
-    const finS = Math.max(...versiones.map((v) => v.t)) + 60;
+    // la repetición del 10 de agosto dura lo que duran los registros reales (la sacudida sigue fuerte después del
+    // minuto y medio); un sismo simulado termina 60 s después de su última estimación
+    const rep = esc.repeticion ? repeticionCargada() : null;
+    const finS = rep ? rep.t0 + rep.mmi[0].length * rep.dt : Math.max(...versiones.map((v) => v.t)) + 60;
     const fin = setTimeout(() => { delPanel.current = false; setSimulando(false); setEscenario(null); despachar({ tipo: "reiniciar" }); setIntensidades({}); }, Math.max(1000, (esc.origen + finS - reloj.current.ahora()) * 1000));
     cancelarSim.current = () => { cancelar(); clearTimeout(fin); };
   }, [recibir]);

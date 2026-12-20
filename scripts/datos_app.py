@@ -108,7 +108,7 @@ intensidad = {"t0": T_I0, "dt": DT_I, "ids": ids_int, "mmi": series, "picos": pi
 # repeticion.json: los registros de cada estación desde 65 s antes del sismo, para repetir el 10 de agosto en el
 # monitor "en tiempo real" (lo dispara el presentador desde el panel). Cada 0,5 s: intensidad ×10 y PGA ×10 (gal);
 # -1 donde la estación no tenía datos. Se carga aparte (import dinámico) para no engordar la app.
-R0, R1 = -65.0, 90.0
+R0, R1 = -65.0, 235.0   # hasta casi el final de los registros (+240 s): la sacudida sigue después del minuto y medio
 rep_mmi, rep_pga = [], []
 for k in ids_int:
     v = sosfiltfilt(sos, sen[k]); paso = int(DT_I * fs); i0 = int((origen + R0 - t0) * fs)
