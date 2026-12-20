@@ -92,6 +92,12 @@ export function MapaMonitor({
   const zRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
   const [tam, setTam] = useState({ w: 800, h: 900 });
   const [zt, setZt] = useState<ZoomTransform>(zoomIdentity);
+  // Mientras se arrastra o se pellizca, el mapa se mueve escribiendo la transformación directo en el SVG (sin pasar por
+  // React, que redibujaría cientos de elementos en cada cuadro y lo hacía sentir trabado). Al soltar se actualiza el
+  // estado, y con él el tamaño de los símbolos y los rótulos de los bordes.
+  const vivo = useRef<ZoomTransform>(zoomIdentity);
+  const grupo = useRef<SVGGElement>(null);
+  const bordes = useRef<SVGGElement>(null);
   const [cursor, setCursor] = useState<Punto | null>(null);
   // lupa: con el mouse, las estaciones cercanas al puntero crecen (más cuanto más cerca), como el dock de un Mac
   const [lupa, setLupa] = useState<[number, number] | null>(null);
@@ -113,20 +119,27 @@ export function MapaMonitor({
   }, []);
   useEffect(() => {
     if (!svg.current) return;
-    // En pantallas táctiles un dedo desplaza la PÁGINA (para no quedar atrapado en el mapa) y dos dedos mueven y
-    // acercan el mapa, como en los mapas de Google. Con mouse: arrastrar y rueda, como siempre.
+    // Un dedo (o el mouse) mueve el mapa; dos dedos o la rueda acercan. Para bajar por la página se desliza fuera del mapa.
+    let cuadro = 0;
     const z = zoom<SVGSVGElement, unknown>().scaleExtent([0.7, 16])
       .filter((ev: Event) => {
-        if (ev.type.startsWith("touch")) return (ev as TouchEvent).touches.length >= 2;
+        if (ev.type.startsWith("touch")) return true;
         const m = ev as MouseEvent;
         return (!m.ctrlKey || ev.type === "wheel") && !m.button;
       })
-      .on("zoom", (ev) => setZt(ev.transform));
+      .on("start", () => bordes.current?.setAttribute("opacity", "0"))
+      .on("zoom", (ev) => {
+        vivo.current = ev.transform;
+        grupo.current?.setAttribute("transform", ev.transform.toString());
+        // con la rueda no hay "fin" claro: se confirma en el siguiente cuadro sin movimiento
+        if (ev.sourceEvent?.type === "wheel") { cancelAnimationFrame(cuadro); cuadro = requestAnimationFrame(() => setZt(ev.transform)); }
+      })
+      .on("end", (ev) => { bordes.current?.setAttribute("opacity", "1"); setZt(ev.transform); });
     zRef.current = z;
     const el = svg.current;
     select(el).call(z).on("dblclick.zoom", null);
-    el.style.touchAction = "pan-x pan-y";
-    return () => { select(el).on(".zoom", null); };
+    el.style.touchAction = "none";
+    return () => { cancelAnimationFrame(cuadro); select(el).on(".zoom", null); };
   }, []);
 
   const { ruta, proy, kMundo, limites } = useMemo(() => {
@@ -200,7 +213,7 @@ export function MapaMonitor({
   const aGeo = (cx: number, cy: number): Punto | null => {
     if (!svg.current) return null;
     const r = svg.current.getBoundingClientRect();
-    const ll = proy.invert?.(zt.invert([cx - r.left, cy - r.top]));
+    const ll = proy.invert?.(vivo.current.invert([cx - r.left, cy - r.top]));
     return ll ? { lon: ll[0], lat: ll[1] } : null;
   };
 
@@ -237,16 +250,16 @@ export function MapaMonitor({
             </radialGradient>
           ))}
         </defs>
-        <g transform={zt.toString()}>
+        <g ref={grupo} transform={vivo.current.toString()}>
           {fondo.map((f) => (
-            <path key={f.id} d={f.d} fill={f.colombia ? C.tierra : C.vecino}
-              stroke={C.frontera} strokeOpacity={f.colombia ? 1 : 0.6} strokeWidth={(f.colombia ? 1 : 0.6) / k} strokeLinejoin="round" />
+            <path key={f.id} d={f.d} fill={f.colombia ? C.tierra : C.vecino} vectorEffect="non-scaling-stroke"
+              stroke={C.frontera} strokeOpacity={f.colombia ? 1 : 0.6} strokeWidth={f.colombia ? 1 : 0.6} strokeLinejoin="round" />
           ))}
           {/* retícula de coordenadas */}
           {meridianos.map((x) => { const a = proy([x, 84]) ?? [0, 0], b = proy([x, -80]) ?? [0, 0];
-            return <line key={`m${x}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1 / k} />; })}
+            return <line key={`m${x}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1} vectorEffect="non-scaling-stroke" />; })}
           {paralelos.map((y) => { const a = proy([-180, y]) ?? [0, 0], b = proy([180, y]) ?? [0, 0];
-            return <line key={`p${y}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1 / k} />; })}
+            return <line key={`p${y}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1} vectorEffect="non-scaling-stroke" />; })}
 
           {frentes && (
             <g>
@@ -371,7 +384,7 @@ export function MapaMonitor({
         </g>
 
         {/* rótulos de coordenadas en los bordes (fuera del grupo con zoom, para que no escalen) */}
-        <g fontFamily={MONO} fontSize={10.5} fill="#ECECE8" fillOpacity=".38" stroke={C.mar} strokeWidth={3} paintOrder="stroke">
+        <g ref={bordes} fontFamily={MONO} fontSize={10.5} fill="#ECECE8" fillOpacity=".38" stroke={C.mar} strokeWidth={3} paintOrder="stroke">
           {meridianos.map((x) => { const p = zt.apply(proy([x, 0]) ?? [0, 0]); return p[0] > 30 && p[0] < tam.w - 30 ? <text key={x} x={p[0]} y={tam.h - 6} textAnchor="middle">{Math.abs(x)}°{x < 0 ? "O" : x > 0 ? "E" : ""}</text> : null; })}
           {paralelos.map((y) => { const p = zt.apply(proy([-70, y]) ?? [0, 0]); return p[1] > 20 && p[1] < tam.h - 24 ? <text key={y} x={6} y={p[1] + 3.5} textAnchor="start">{Math.abs(y)}°{y >= 0 ? "N" : "S"}</text> : null; })}
         </g>
@@ -433,7 +446,7 @@ export function MapaMonitor({
         // abajo y solo unos segundos: arriba tapaba los controles de cada página (pestañas, reloj de la repetición)
         <p className="pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-md bg-noche/90 px-2.5 py-1 text-[12px] text-hueso/70"
           style={{ bottom: margenInferior + 12 }}>
-          {onElegir ? "Toque para elegir · dos dedos para mover" : "Dos dedos para mover y acercar"}
+          {onElegir ? "Toque para elegir · arrastre para mover" : "Arrastre para mover · pellizque para acercar"}
         </p>
       )}
       {controles && (
