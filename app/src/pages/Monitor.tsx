@@ -15,6 +15,8 @@ import { fechaCol, horaCol } from "../lib/repeticion";
 import diezago from "../data/diezago.json";
 import { catalogoUsgs } from "../lib/catalogoUsgs";
 import type { SismoCatalogo } from "../lib/catalogoSgc";
+import { LIMITES } from "../lib/lugares";
+import { distanciaGrados, KM_POR_GRADO } from "../lib/tiempos";
 
 /** Sismos de M 4,5 o más en todo el mundo en los últimos 7 días (USGS), para ver la actividad del planeta en el mapa.
  *  Solo se muestran: el simulador sigue limitado a Colombia y sus alrededores, donde están las estaciones. */
@@ -48,6 +50,8 @@ export default function Monitor() {
   const movil = useEsMovil();
   const [hoja, setHoja] = useState<PosHoja>("baja");
   const mundo = useSismosMundo();
+  const [elegido, setElegido] = useState<string | null>(null);
+  const sel = s.escenario ? null : mundo.find((q) => q.id === elegido) ?? null;
   // durante una repetición o simulación no se muestran, para no confundirlos con el sismo en curso
   const sismosMapa = useMemo(() => (s.escenario ? [] : mundo.map((q) => ({ ...q,
     titulo: `M ${fmt(q.mag)} · ${q.lugar || "sin lugar"} · ${fmt(q.prof, 0)} km de profundidad · ${haceTxt(Date.now() / 1000 - q.t)} (USGS)` }))), [mundo, s.escenario]);
@@ -77,7 +81,10 @@ export default function Monitor() {
       epicentro={vivo.epicentro} epicentroReal={vivo.epicentroReal} usuario={s.ubicacion} margenInferior={margen} enLinea={vivo.enLinea}
       ciudadDestacada={s.prefs.ciudad} etiquetasCiudad={etiquetas} ciudadesSacudidas={sacudidas} convenciones="compactas" rotularPga
       seguir={vivo.epicentroReal ?? vivo.epicentro ?? null} seguirId={s.escenario?.id ?? (s.alerta && s.alerta.fase !== "cancelada" ? s.alerta.id : null)}
-      onSismograma={setSis} titulo="Monitor en vivo de las estaciones sismológicas de Colombia" mundial sismos={sismosMapa} />
+      onSismograma={setSis} titulo="Monitor en vivo de las estaciones sismológicas de Colombia" mundial sismos={sismosMapa}
+      sismoElegido={sel?.id ?? null} onSismo={setElegido}>
+      {sel && <FichaSismo q={sel} ahora={s.ahora} usuario={s.ubicacion} onCerrar={() => setElegido(null)} />}
+    </MapaMonitor>
   );
   const visor = sis && (
     <div className="fixed inset-0 z-[55] border-borde lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-auto lg:z-20 lg:h-[min(470px,70%)] lg:border-t">
@@ -346,6 +353,42 @@ function PanelPga({ mmi, pga }: { mmi: Record<string, number>; pga: Record<strin
         <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-onda" />promedio</span>
         <span className="ml-auto">últimos 2 min</span>
       </div>
+    </div>
+  );
+}
+
+/** Ficha de un sismo del mapa (USGS, todo el mundo): magnitud, lugar, hora, profundidad y si se puede simular. */
+function FichaSismo({ q, ahora, usuario, onCerrar }: { q: SismoCatalogo; ahora: number; usuario: { lat: number; lon: number } | null; onCerrar: () => void }) {
+  const cerca = q.lat >= LIMITES.lat[0] && q.lat <= LIMITES.lat[1] && q.lon >= LIMITES.lon[0] && q.lon <= LIMITES.lon[1];
+  const dist = usuario ? distanciaGrados(usuario.lat, usuario.lon, q.lat, q.lon) * KM_POR_GRADO : null;
+  const color = q.prof < 30 ? "#E5392B" : q.prof < 70 ? "#EE9A2E" : q.prof < 150 ? "#E3C93B" : q.prof < 300 ? "#4DB37A" : "#4C7BC4";
+  return (
+    <div className="absolute inset-x-3 top-3 z-20 rounded-md border border-borde bg-noche/95 p-3 text-[13px] shadow-lg sm:left-3 sm:right-auto sm:w-[360px]"
+      onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-start gap-3">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md font-mono text-[18px] font-semibold text-[#0B0D10]" style={{ background: color }}>{fmt(q.mag)}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-semibold leading-snug">{q.lugar || "Sin nombre de lugar"}</p>
+          <p className="text-hueso/60">{fechaCol(q.t)}, {horaCol(q.t)} (hora de Colombia) · {haceTxt(ahora - q.t)}</p>
+        </div>
+        <button type="button" onClick={onCerrar} className="text-hueso/50 hover:text-hueso" aria-label="Cerrar">✕</button>
+      </div>
+      <dl className="mt-3 grid grid-cols-3 gap-2">
+        <div><dt className="text-hueso/50">Magnitud</dt><dd className="font-mono">{fmt(q.mag)} {q.tipoMag}</dd></div>
+        <div><dt className="text-hueso/50">Profundidad</dt><dd className="font-mono">{fmt(q.prof, 0)} km</dd></div>
+        <div><dt className="text-hueso/50">{dist !== null ? "De usted" : "Posición"}</dt>
+          <dd className="font-mono">{dist !== null ? `${fmt(dist, 0)} km` : `${q.lat.toFixed(2)}, ${q.lon.toFixed(2)}`}</dd></div>
+      </dl>
+      <p className="mt-3 text-[12.5px] text-hueso/55">Fuente: USGS (preliminar, puede cambiar).{" "}
+        <a className="underline hover:text-hueso" href={`https://earthquake.usgs.gov/earthquakes/eventpage/${encodeURIComponent(q.id)}`} target="_blank" rel="noreferrer">Ver en el USGS</a></p>
+      {cerca ? (
+        <Link to={`/simulador?lat=${q.lat}&lon=${q.lon}&prof=${q.prof}&mag=${q.mag}&nombre=${encodeURIComponent(`M ${fmt(q.mag)} · ${q.lugar || "USGS"}`.slice(0, 60))}`}
+          className="btn-o mt-3 w-full"><Icon nombre="mapa" className="h-4 w-4" />Simular este sismo y su alerta</Link>
+      ) : (
+        <p className="mt-3 rounded-md border border-borde bg-hueso/[0.04] px-3 py-2 text-[12.5px] leading-snug text-hueso/65">
+          Ocurrió lejos de Colombia: no se puede simular, porque las estaciones y el simulador solo cubren Colombia y sus alrededores.
+        </p>
+      )}
     </div>
   );
 }

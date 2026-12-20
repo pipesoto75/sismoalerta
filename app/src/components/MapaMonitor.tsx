@@ -3,6 +3,8 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { geoCircle, geoMercator, geoPath } from "d3-geo";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
+import { interpolateZoom } from "d3-interpolate";
+import { useMenosMovimiento } from "../lib/movimiento";
 import type { Feature, FeatureCollection, Polygon } from "geojson";
 import paises from "../data/paises.json";
 import { cargarMundo, type Mundo } from "../lib/mundo";
@@ -59,6 +61,8 @@ export interface PropsMapa {
   seguir?: Punto | null;
   /** Identificador del evento que se sigue: el acercamiento se hace solo cuando cambia (no en cada actualización). */
   seguirId?: string | null;
+  /** Si deja de haber algo que seguir, volver a la vista inicial (true) o quedarse donde está (false, catálogo). */
+  volverAlSoltar?: boolean;
   /** Si existe, la ficha de la estación ofrece abrir su sismograma. */
   onSismograma?: (id: string) => void;
   /** Espacio tapado abajo (p. ej. por la hoja del celular): los controles del mapa suben esa cantidad. */
@@ -85,8 +89,10 @@ export const RANGOS_PROFUNDIDAD = [
 export function MapaMonitor({
   encuadre = "colombia", intensidades = {}, pgas = {}, frentes, epicentro, epicentroReal, usuario, etiquetaUsuario = "Usted", puntos = [],
   ciudadDestacada, etiquetasCiudad = {}, ciudadesSacudidas = [], onElegir, className = "", titulo = "Mapa sísmico de Colombia",
-  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma, margenInferior = 0, sismos = [], sismoElegido = null, onSismo, sinEstaciones = false, enLinea, mundial = false,
+  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma, margenInferior = 0, sismos = [], sismoElegido = null, onSismo, sinEstaciones = false, enLinea, mundial = false, volverAlSoltar = true,
 }: PropsMapa) {
+  const menosMovimiento = useMenosMovimiento();
+  const animacion = useRef(0);
   const caja = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const zRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
@@ -131,7 +137,7 @@ export function MapaMonitor({
         const m = ev as MouseEvent;
         return (!m.ctrlKey || ev.type === "wheel") && !m.button;
       })
-      .on("start", () => bordes.current?.setAttribute("opacity", "0"))
+      .on("start", (ev) => { if (ev.sourceEvent) cancelAnimationFrame(animacion.current); bordes.current?.setAttribute("opacity", "0"); })
       .on("zoom", (ev) => {
         vivo.current = ev.transform;
         grupo.current?.setAttribute("transform", ev.transform.toString());
@@ -204,25 +210,46 @@ export function MapaMonitor({
     const clave = seguir ? (seguirId ?? `${seguir.lat.toFixed(1)},${seguir.lon.toFixed(1)}`) : null;
     if (clave === seguido.current) return;
     seguido.current = clave;
-    if (!svg.current || !zRef.current) return;
-    const el = select(svg.current);
-    if (!seguir) { el.call(zRef.current.transform, zoomIdentity); return; }
+    if (!seguir) { if (volverAlSoltar) animarA(zoomIdentity); return; }
     const [x, y] = proy([seguir.lon, seguir.lat]) ?? [tam.w / 2, tam.h / 2];
     const kk = encuadre === "eje" ? 1.4 : 3.2;
-    el.call(zRef.current.transform, zoomIdentity.translate(tam.w / 2 - x * kk, (tam.h - margenInferior) / 2 - y * kk).scale(kk));
-  }, [seguir, seguirId, proy, tam, encuadre]);
+    animarA(zoomIdentity.translate(tam.w / 2 - x * kk, (tam.h - margenInferior) / 2 - y * kk).scale(kk));
+  }, [seguir, seguirId, proy, tam, encuadre]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const xy = (p: Punto) => proy([p.lon, p.lat]) ?? [0, 0];
   const pantalla = (p: Punto) => zt.apply(xy(p));
   const circulo = (c: Punto, r: number) => (r > 0 ? ruta(geoCircle().center([c.lon, c.lat]).radius(r).precision(2)()) ?? "" : "");
   const z = (f: number) => svg.current && zRef.current && select(svg.current).call(zRef.current.scaleBy, f);
-  const reiniciar = () => svg.current && zRef.current && select(svg.current).call(zRef.current.transform, zoomIdentity);
+  /**
+   * Viaja suavemente a otra vista (alejarse, desplazarse y acercarse, como un vuelo en Google Earth). Cada cuadro se
+   * aplica con el zoom normal, así que los símbolos mantienen su tamaño durante todo el viaje.
+   */
+  function animarA(t1: ZoomTransform) {
+    if (!svg.current || !zRef.current) return;
+    const el = select(svg.current), zz = zRef.current;
+    cancelAnimationFrame(animacion.current);
+    if (menosMovimiento) { el.call(zz.transform, t1); return; }
+    const t0 = vivo.current, h = tam.h - margenInferior;
+    const vista = (t: ZoomTransform) => [(tam.w / 2 - t.x) / t.k, (h / 2 - t.y) / t.k, tam.w / t.k] as [number, number, number];
+    const ir = interpolateZoom(vista(t0), vista(t1));
+    const dur = Math.min(2600, Math.max(1100, ir.duration * 1.1));
+    const ini = performance.now();
+    const paso = (ahora: number) => {
+      const u = Math.min(1, (ahora - ini) / dur);
+      const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;   // suave al salir y al llegar
+      const [cx, cy, w] = ir(e), k = tam.w / w;
+      el.call(zz.transform, zoomIdentity.translate(tam.w / 2 - cx * k, h / 2 - cy * k).scale(k));
+      if (u < 1) animacion.current = requestAnimationFrame(paso);
+    };
+    animacion.current = requestAnimationFrame(paso);
+  }
+  useEffect(() => () => cancelAnimationFrame(animacion.current), []);
+  const reiniciar = () => animarA(zoomIdentity);
   const verMundo = () => {
     if (!svg.current || !zRef.current) return;
     const [[x0, y0], [x1, y1]] = limites;
     const kk = kMundo;
-    select(svg.current).call(zRef.current.transform,
-      zoomIdentity.translate(tam.w / 2 - ((x0 + x1) / 2) * kk, (tam.h - margenInferior) / 2 - ((y0 + y1) / 2) * kk).scale(kk));
+    animarA(zoomIdentity.translate(tam.w / 2 - ((x0 + x1) / 2) * kk, (tam.h - margenInferior) / 2 - ((y0 + y1) / 2) * kk).scale(kk));
   };
   const aGeo = (cx: number, cy: number): Punto | null => {
     if (!svg.current) return null;

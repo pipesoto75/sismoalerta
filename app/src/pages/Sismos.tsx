@@ -303,7 +303,7 @@ export default function Sismos() {
 
   const mapa = (margen: number) => (
     <MapaMonitor className="h-full w-full" sinEstaciones sismos={enMapa} sismoElegido={elegido} onSismo={(id) => { setElegido(id); if (movil) setHoja("media"); }}
-      usuario={s.ubicacion} margenInferior={margen} seguir={sel} seguirId={elegido} titulo="Mapa de los sismos recientes" mundial />
+      usuario={s.ubicacion} margenInferior={margen} seguir={sel} seguirId={elegido} volverAlSoltar={false} titulo="Mapa de los sismos recientes" mundial />
   );
 
   if (movil) {
