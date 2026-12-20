@@ -157,8 +157,9 @@ export default function Sismos() {
       if (movil) setHoja("baja");
     });
   };
-  // los sismos lejanos (México, China…) salen en la lista pero no en el mapa, que solo cubre la región
-  const enMapa = useMemo(() => lista.filter(enRegion), [lista]); // eslint-disable-line react-hooks/exhaustive-deps
+  // los sismos lejanos (México, China…) también salen en el mapa del mundo, pero no se pueden simular: las estaciones
+  // y el simulador solo cubren Colombia y sus alrededores
+  const enMapa = lista;
   const selLejano = !!sel && !enRegion(sel);
   const stats = useMemo(() => {
     if (!lista.length) return null;
@@ -245,7 +246,7 @@ export default function Sismos() {
       )}
       {selLejano ? (
         <p className="mt-3 rounded-md border border-borde bg-hueso/[0.04] px-3 py-2 text-[13px] leading-snug text-hueso/70">
-          Este sismo ocurrió lejos de Colombia: no aparece en el mapa y no se puede simular, porque las estaciones y el
+          Este sismo ocurrió lejos de Colombia: se muestra en el mapa, pero no se puede simular, porque las estaciones y el
           simulador solo cubren Colombia y sus alrededores.
         </p>
       ) : (
@@ -273,7 +274,7 @@ export default function Sismos() {
               <span data-vt="mag"><Magnitud m={q.mag} prof={q.prof} /></span>
               <span className="min-w-0 flex-1">
                 <span data-vt="lugar" className="block w-fit max-w-full truncate text-[14.5px]">{q.lugar || "Sin nombre de lugar"}</span>
-                <span className="block text-[12.5px] text-hueso/50">{hace(s.ahora - q.t)} · {fmt(q.prof, 0)} km de profundidad{!enRegion(q) && " · fuera del mapa"}</span>
+                <span className="block text-[12.5px] text-hueso/50">{hace(s.ahora - q.t)} · {fmt(q.prof, 0)} km de profundidad{!enRegion(q) && " · lejos de Colombia"}</span>
               </span>
             </button>
           </li>
@@ -302,7 +303,7 @@ export default function Sismos() {
 
   const mapa = (margen: number) => (
     <MapaMonitor className="h-full w-full" sinEstaciones sismos={enMapa} sismoElegido={elegido} onSismo={(id) => { setElegido(id); if (movil) setHoja("media"); }}
-      usuario={s.ubicacion} margenInferior={margen} seguir={selLejano ? null : sel} seguirId={selLejano ? null : elegido} titulo="Mapa de los sismos recientes en Colombia" />
+      usuario={s.ubicacion} margenInferior={margen} seguir={sel} seguirId={elegido} titulo="Mapa de los sismos recientes" mundial />
   );
 
   if (movil) {

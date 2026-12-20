@@ -5,6 +5,7 @@ import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Feature, FeatureCollection, Polygon } from "geojson";
 import paises from "../data/paises.json";
+import { cargarMundo, type Mundo } from "../lib/mundo";
 import estacionesDatos from "../data/estaciones.json";
 import ciudadesDatos from "../data/ciudades.json";
 import { colorIntensidad, ESCALA, grado } from "../lib/intensidad";
@@ -63,13 +64,15 @@ export interface PropsMapa {
   /** Espacio tapado abajo (p. ej. por la hoja del celular): los controles del mapa suben esa cantidad. */
   margenInferior?: number;
   /** Sismos del catálogo: círculo por magnitud, color por profundidad. */
-  sismos?: { id: string; lat: number; lon: number; mag: number; prof: number }[];
+  sismos?: { id: string; lat: number; lon: number; mag: number; prof: number; titulo?: string }[];
   sismoElegido?: string | null;
   onSismo?: (id: string) => void;
   /** Ocultar las estaciones (p. ej. en el catálogo de sismos). */
   sinEstaciones?: boolean;
   /** Si existe, las estaciones que no están aquí se dibujan huecas: no transmiten en vivo. */
   enLinea?: Set<string>;
+  /** Permite alejarse hasta ver el mundo entero (monitor y catálogo). Sin esto, el mapa se queda en la región. */
+  mundial?: boolean;
 }
 
 /** Color por profundidad del foco, como en los catálogos: superficial cálido, profundo frío. */
@@ -82,7 +85,7 @@ export const RANGOS_PROFUNDIDAD = [
 export function MapaMonitor({
   encuadre = "colombia", intensidades = {}, pgas = {}, frentes, epicentro, epicentroReal, usuario, etiquetaUsuario = "Usted", puntos = [],
   ciudadDestacada, etiquetasCiudad = {}, ciudadesSacudidas = [], onElegir, className = "", titulo = "Mapa sísmico de Colombia",
-  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma, margenInferior = 0, sismos = [], sismoElegido = null, onSismo, sinEstaciones = false, enLinea,
+  children, controles = true, convenciones = false, rotularPga = false, seguir = null, seguirId = null, onSismograma, margenInferior = 0, sismos = [], sismoElegido = null, onSismo, sinEstaciones = false, enLinea, mundial = false,
 }: PropsMapa) {
   const caja = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -96,6 +99,9 @@ export function MapaMonitor({
   const [verConv, setVerConv] = useState(convenciones === true && !(typeof window !== "undefined" && window.innerWidth < 640));
   const tactil = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
   const [pista, setPista] = useState(true);
+  // mapa del mundo: mientras carga se dibujan los países vecinos que vienen con la app
+  const [mundo, setMundo] = useState<{ "50m"?: Mundo; "110m"?: Mundo }>({});
+  useEffect(() => { let vivo = true; cargarMundo("50m").then((m) => vivo && setMundo((v) => ({ ...v, "50m": m }))).catch(() => {}); return () => { vivo = false; }; }, []);
   useEffect(() => { const x = setTimeout(() => setPista(false), 5000); return () => clearTimeout(x); }, []);
 
   useEffect(() => {
@@ -123,21 +129,48 @@ export function MapaMonitor({
     return () => { select(el).on(".zoom", null); };
   }, []);
 
-  const { ruta, proy, fondo, meridianos, paralelos } = useMemo(() => {
+  const { ruta, proy, kMundo, limites } = useMemo(() => {
     const c = CAJAS[encuadre];
     const marco: Feature<Polygon> = { type: "Feature", properties: {}, geometry: { type: "Polygon",
       coordinates: [[[c.lon[0], c.lat[0]], [c.lon[0], c.lat[1]], [c.lon[1], c.lat[1]], [c.lon[1], c.lat[0]], [c.lon[0], c.lat[0]]]] } };
     const pad = Math.min(tam.w, tam.h) * 0.05;
     const proy = geoMercator().fitExtent([[pad, pad], [tam.w - pad, tam.h - pad - margenInferior]], marco);
-    const ruta = geoPath(proy);
-    const fc = paises as unknown as FeatureCollection;
-    const paso = encuadre === "eje" ? 1 : 2;
-    const meridianos: number[] = [], paralelos: number[] = [];
-    for (let x = -84; x <= -60; x += paso) meridianos.push(x);
-    for (let y = -8; y <= 16; y += paso) paralelos.push(y);
-    return { ruta, proy, meridianos, paralelos,
-      fondo: fc.features.map((f) => ({ nombre: (f.properties as { nombre: string }).nombre, d: ruta(f) ?? "" })) };
+    // bordes del mundo en Mercator (hasta ±84°, como los mapas web) y el zoom con el que el mundo cabe en pantalla
+    const [x0, y0] = proy([-180, 84]) ?? [0, 0], [x1, y1] = proy([180, -60]) ?? [0, 0];
+    const kMundo = Math.min(tam.w / (x1 - x0), (tam.h - margenInferior) / (y1 - y0));
+    return { ruta: geoPath(proy), proy, kMundo, limites: [[x0, y0], [x1, y1]] as [[number, number], [number, number]] };
   }, [encuadre, tam, margenInferior]);
+
+  // zoom permitido: en el monitor y el catálogo, hasta ver el mundo entero (sin salirse de él); en el simulador y la
+  // reconstrucción, la región, como antes
+  useEffect(() => {
+    if (!zRef.current) return;
+    if (mundial) zRef.current.scaleExtent([kMundo, 16]).translateExtent(limites);
+    else zRef.current.scaleExtent([0.7, 16]).translateExtent([[-Infinity, -Infinity], [Infinity, Infinity]]);
+  }, [mundial, kMundo, limites]);
+
+  const k = zt.k;
+  // lejos (mundo entero) se dibuja la versión liviana del mapa; cerca, la detallada
+  const lejos = k < 0.3;
+  useEffect(() => {
+    if (lejos && !mundo["110m"]) cargarMundo("110m").then((m) => setMundo((v) => ({ ...v, "110m": m }))).catch(() => {});
+  }, [lejos, mundo]);
+  const capa = (lejos ? mundo["110m"] : undefined) ?? mundo["50m"];
+  const fondo = useMemo(() => {
+    if (capa) return capa.features.map((f, i) => ({ id: `${f.id ?? i}`, colombia: f.properties.colombia, d: ruta(f) ?? "" }));
+    const fc = paises as unknown as FeatureCollection;
+    return fc.features.map((f) => { const n = (f.properties as { nombre: string }).nombre; return { id: n, colombia: n === "Colombia", d: ruta(f) ?? "" }; });
+  }, [capa, ruta]);
+
+  // retícula: más espaciada cuanto más lejos se ve
+  const paso = encuadre === "eje" ? 1 : k >= 0.7 ? 2 : k >= 0.3 ? 10 : 30;
+  const { meridianos, paralelos } = useMemo(() => {
+    const meridianos: number[] = [], paralelos: number[] = [];
+    const [lo0, lo1, la0, la1] = mundial || paso > 2 ? [-180, 180, -80, 80] : [-84, -60, -8, 16];
+    for (let x = Math.ceil(lo0 / paso) * paso; x <= lo1; x += paso) meridianos.push(x);
+    for (let y = Math.ceil(la0 / paso) * paso; y <= la1; y += paso) paralelos.push(y);
+    return { meridianos, paralelos };
+  }, [paso, mundial]);
 
   const seguido = useRef<string | null>(null);
   useEffect(() => {
@@ -152,12 +185,18 @@ export function MapaMonitor({
     el.call(zRef.current.transform, zoomIdentity.translate(tam.w / 2 - x * kk, (tam.h - margenInferior) / 2 - y * kk).scale(kk));
   }, [seguir, seguirId, proy, tam, encuadre]);
 
-  const k = zt.k;
   const xy = (p: Punto) => proy([p.lon, p.lat]) ?? [0, 0];
   const pantalla = (p: Punto) => zt.apply(xy(p));
   const circulo = (c: Punto, r: number) => (r > 0 ? ruta(geoCircle().center([c.lon, c.lat]).radius(r).precision(2)()) ?? "" : "");
   const z = (f: number) => svg.current && zRef.current && select(svg.current).call(zRef.current.scaleBy, f);
   const reiniciar = () => svg.current && zRef.current && select(svg.current).call(zRef.current.transform, zoomIdentity);
+  const verMundo = () => {
+    if (!svg.current || !zRef.current) return;
+    const [[x0, y0], [x1, y1]] = limites;
+    const kk = kMundo;
+    select(svg.current).call(zRef.current.transform,
+      zoomIdentity.translate(tam.w / 2 - ((x0 + x1) / 2) * kk, (tam.h - margenInferior) / 2 - ((y0 + y1) / 2) * kk).scale(kk));
+  };
   const aGeo = (cx: number, cy: number): Punto | null => {
     if (!svg.current) return null;
     const r = svg.current.getBoundingClientRect();
@@ -172,7 +211,7 @@ export function MapaMonitor({
     const a = proy([c[0], c[1]]), b = proy([c[0] + 1, c[1]]);
     if (!a || !b) return null;
     const pxPorKm = ((b[0] - a[0]) * k) / (KM_POR_GRADO * Math.cos((c[1] * Math.PI) / 180));
-    const km = [25, 50, 100, 200, 400].reverse().find((x) => x * pxPorKm <= 130) ?? 25;
+    const km = [25, 50, 100, 200, 400, 1000, 2000, 5000].reverse().find((x) => x * pxPorKm <= 130) ?? 25;
     return { km, px: km * pxPorKm };
   }, [proy, tam, k]);
 
@@ -200,12 +239,14 @@ export function MapaMonitor({
         </defs>
         <g transform={zt.toString()}>
           {fondo.map((f) => (
-            <path key={f.nombre} d={f.d} fill={f.nombre === "Colombia" ? C.tierra : C.vecino}
-              stroke={C.frontera} strokeOpacity={f.nombre === "Colombia" ? 1 : 0.6} strokeWidth={(f.nombre === "Colombia" ? 1 : 0.6) / k} strokeLinejoin="round" />
+            <path key={f.id} d={f.d} fill={f.colombia ? C.tierra : C.vecino}
+              stroke={C.frontera} strokeOpacity={f.colombia ? 1 : 0.6} strokeWidth={(f.colombia ? 1 : 0.6) / k} strokeLinejoin="round" />
           ))}
           {/* retícula de coordenadas */}
-          {meridianos.map((x) => <path key={`m${x}`} d={ruta({ type: "LineString", coordinates: [[x, -10], [x, 18]] }) ?? ""} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1 / k} fill="none" />)}
-          {paralelos.map((y) => <path key={`p${y}`} d={ruta({ type: "LineString", coordinates: [[-86, y], [-58, y]] }) ?? ""} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1 / k} fill="none" />)}
+          {meridianos.map((x) => { const a = proy([x, 84]) ?? [0, 0], b = proy([x, -80]) ?? [0, 0];
+            return <line key={`m${x}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1 / k} />; })}
+          {paralelos.map((y) => { const a = proy([-180, y]) ?? [0, 0], b = proy([180, y]) ?? [0, 0];
+            return <line key={`p${y}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1 / k} />; })}
 
           {frentes && (
             <g>
@@ -224,7 +265,7 @@ export function MapaMonitor({
             const m = intensidades[e.id];
             const activa = m !== undefined && m >= 1.6;
             const [x, y] = xy(e);
-            const s = activa ? 5.4 + m * 0.4 : 4.8;
+            const s = (activa ? 5.4 + m * 0.4 : 4.8) * (lejos ? 0.6 : 1);
             const cerca = lupa ? Math.hypot(zt.applyX(x) - lupa[0], zt.applyY(y) - lupa[1]) : Infinity;
             const crece = cerca < 120 ? 1 + 0.9 * Math.exp(-((cerca / 38) ** 2)) : 1;
             return (
@@ -262,11 +303,13 @@ export function MapaMonitor({
 
           {[...sismos].sort((a, b) => (a.id === sismoElegido ? 1 : b.id === sismoElegido ? -1 : b.mag - a.mag)).map((q) => {
             const [x, y] = xy(q);
-            const r = Math.max(2.5, 1.6 * Math.pow(1.75, q.mag - 1));
+            // con el mundo entero a la vista, círculos más pequeños para que no se tapen entre sí
+            const r = Math.max(2.5, Math.min(30, 1.6 * Math.pow(1.75, q.mag - 1)) * (lejos ? 0.55 : 1));
             const sel = q.id === sismoElegido;
             return (
               <g key={q.id} transform={`translate(${x} ${y}) scale(${1 / k})`} className={onSismo ? "cursor-pointer" : ""}
                 onClick={(ev) => { if (onSismo) { ev.stopPropagation(); onSismo(q.id); } }}>
+                {q.titulo && <title>{q.titulo}</title>}
                 {sel && <circle r={r + 7} fill="none" stroke="#fff" strokeWidth={1.6} />}
                 <circle r={Math.max(r, 7)} fill="transparent" />
                 <circle r={r} fill={colorProfundidad(q.prof)} fillOpacity={sel ? 0.95 : 0.6} stroke={sel ? "#fff" : "#0B0D10"} strokeWidth={sel ? 1.8 : 0.8} />
@@ -285,7 +328,8 @@ export function MapaMonitor({
             const sac = ciudadesSacudidas.includes(c.nombre);
             const et = etiquetasCiudad[c.nombre];
             const pos = ETIQUETA[c.nombre] ?? { dx: 9, dy: 4 };
-            const visible = encuadre === "eje" || k >= 2.2 || sel || !["Manizales", "Armenia"].includes(c.nombre);
+            // de lejos (mundo entero) solo se rotula la ciudad elegida
+            const visible = lejos ? sel : encuadre === "eje" || k >= 2.2 || sel || !["Manizales", "Armenia"].includes(c.nombre);
             return (
               <g key={c.nombre} transform={`translate(${x} ${y}) scale(${1 / k})`}>
                 <circle r={5} fill={C.halo} stroke={sac ? "#E5392B" : C.texto} strokeWidth={1.6} />
@@ -328,7 +372,7 @@ export function MapaMonitor({
 
         {/* rótulos de coordenadas en los bordes (fuera del grupo con zoom, para que no escalen) */}
         <g fontFamily={MONO} fontSize={10.5} fill="#ECECE8" fillOpacity=".38" stroke={C.mar} strokeWidth={3} paintOrder="stroke">
-          {meridianos.map((x) => { const p = zt.apply(proy([x, 0]) ?? [0, 0]); return p[0] > 30 && p[0] < tam.w - 30 ? <text key={x} x={p[0]} y={tam.h - 6} textAnchor="middle">{Math.abs(x)}°O</text> : null; })}
+          {meridianos.map((x) => { const p = zt.apply(proy([x, 0]) ?? [0, 0]); return p[0] > 30 && p[0] < tam.w - 30 ? <text key={x} x={p[0]} y={tam.h - 6} textAnchor="middle">{Math.abs(x)}°{x < 0 ? "O" : x > 0 ? "E" : ""}</text> : null; })}
           {paralelos.map((y) => { const p = zt.apply(proy([-70, y]) ?? [0, 0]); return p[1] > 20 && p[1] < tam.h - 24 ? <text key={y} x={6} y={p[1] + 3.5} textAnchor="start">{Math.abs(y)}°{y >= 0 ? "N" : "S"}</text> : null; })}
         </g>
       </svg>
@@ -378,9 +422,9 @@ export function MapaMonitor({
             <span className="h-1.5 border-x border-b border-hueso/60" style={{ width: escala.px }} />
           </div>
         )}
-        {cursor && <span className="hidden font-mono sm:block">{Math.abs(cursor.lat).toFixed(3)}° {cursor.lat >= 0 ? "N" : "S"} · {Math.abs(cursor.lon).toFixed(3)}° O</span>}
+        {cursor && <span className="hidden font-mono sm:block">{Math.abs(cursor.lat).toFixed(3)}° {cursor.lat >= 0 ? "N" : "S"} · {Math.abs(cursor.lon).toFixed(3)}° {cursor.lon < 0 ? "O" : "E"}</span>}
       </div>
-      <div style={controles ? { bottom: 136 + margenInferior } : undefined} className={`pointer-events-none absolute right-3 z-10 flex w-9 flex-col items-center text-hueso/60 ${controles ? "" : "top-3"}`}>
+      <div style={controles ? { bottom: (mundial ? 172 : 136) + margenInferior } : undefined} className={`pointer-events-none absolute right-3 z-10 flex w-9 flex-col items-center text-hueso/60 ${controles ? "" : "top-3"}`}>
         <svg viewBox="0 0 20 26" className="h-6 w-5"><path d="M10 1 L16 19 L10 15 L4 19Z" fill="currentColor" /></svg>
         <span className="text-[11px] font-semibold">N</span>
       </div>
@@ -396,13 +440,18 @@ export function MapaMonitor({
         <div style={{ bottom: 20 + margenInferior }} className="absolute right-3 z-10 flex flex-col overflow-hidden rounded-md border border-borde bg-noche/90">
           <button type="button" onClick={() => z(1.6)} className="flex h-9 w-9 items-center justify-center text-[18px] text-hueso/80 hover:bg-hueso/10" aria-label="Acercar">+</button>
           <button type="button" onClick={() => z(1 / 1.6)} className="flex h-9 w-9 items-center justify-center border-t border-borde text-[18px] text-hueso/80 hover:bg-hueso/10" aria-label="Alejar">−</button>
-          <button type="button" onClick={reiniciar} className="flex h-9 w-9 items-center justify-center border-t border-borde text-[12px] font-semibold text-hueso/80 hover:bg-hueso/10" aria-label="Ver todo el mapa">⤢</button>
+          <button type="button" onClick={reiniciar} title={mundial ? "Volver a Colombia" : "Ver todo el mapa"} className="flex h-9 w-9 items-center justify-center border-t border-borde text-[12px] font-semibold text-hueso/80 hover:bg-hueso/10" aria-label={mundial ? "Volver a Colombia" : "Ver todo el mapa"}>⤢</button>
+          {mundial && (
+            <button type="button" onClick={verMundo} title="Ver el mundo entero" className="flex h-9 w-9 items-center justify-center border-t border-borde text-hueso/80 hover:bg-hueso/10" aria-label="Ver el mundo entero">
+              <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.8 3.8 5.8 3.8 9s-1.2 6.2-3.8 9c-2.6-2.8-3.8-5.8-3.8-9S9.4 5.8 12 3Z" /></svg>
+            </button>
+          )}
         </div>
       )}
 
       {convenciones && (
         <div style={{ bottom: 20 + margenInferior }} className="absolute left-3 z-10 max-w-[calc(100%-5rem)]">
-          {verConv ? <Convenciones onCerrar={() => setVerConv(false)} compactas={convenciones === "compactas"} conFrentes={!!frentes} conUsuario={!!usuario} />
+          {verConv ? <Convenciones onCerrar={() => setVerConv(false)} compactas={convenciones === "compactas"} conFrentes={!!frentes} conUsuario={!!usuario} conSismos={sismos.length > 0 && !sinEstaciones} />
             : <button type="button" onClick={() => setVerConv(true)} className="rounded-md border border-borde bg-noche/90 px-3 py-2 text-[13px] font-medium text-hueso/80 hover:text-hueso">Convenciones</button>}
         </div>
       )}
@@ -423,7 +472,7 @@ function Equis({ relleno = true }: { relleno?: boolean }) {
 }
 
 /** Convenciones del mapa: símbolos y escala de intensidad de Mercalli modificada. */
-export function Convenciones({ onCerrar, compactas = false, conFrentes = true, conUsuario = true }: { onCerrar?: () => void; compactas?: boolean; conFrentes?: boolean; conUsuario?: boolean }) {
+export function Convenciones({ onCerrar, compactas = false, conFrentes = true, conUsuario = true, conSismos = false }: { onCerrar?: () => void; compactas?: boolean; conFrentes?: boolean; conUsuario?: boolean; conSismos?: boolean }) {
   const fila = (simbolo: ReactNode, texto: string) => (
     <li className="flex items-center gap-2.5"><svg viewBox="-10 -10 20 20" className="h-4 w-4 shrink-0">{simbolo}</svg><span>{texto}</span></li>
   );
@@ -444,6 +493,7 @@ export function Convenciones({ onCerrar, compactas = false, conFrentes = true, c
         {conFrentes && fila(<path d="M-8 0 H8" stroke="#5AA9DC" strokeWidth="2" strokeDasharray="4 3" />, "Onda P (llega primero, suave)")}
         {conFrentes && fila(<path d="M-8 0 H8" stroke="#E5392B" strokeWidth="2.4" />, "Onda S (la que sacude)")}
         {fila(<text x="0" y="4" textAnchor="middle" fontSize="10" fontFamily={MONO} fill="#ECECE8">12</text>, "PGA de la estación, en gal (cm/s²)")}
+        {conSismos && fila(<circle r="4.5" fill="#EE9A2E" fillOpacity=".6" stroke="#0B0D10" />, "Sismo M 4,5+ de los últimos 7 días en el mundo (USGS)")}
       </ul>
       {!compactas && (<>
         <p className="mb-1.5 mt-3 font-semibold text-hueso">Intensidad (Mercalli modificada)</p>

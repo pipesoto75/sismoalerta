@@ -13,6 +13,23 @@ const VisorEstacion = lazy(() => import("../components/VisorEstacion").then((m) 
 import { fmt, nombreLugar } from "../components/ui";
 import { fechaCol, horaCol } from "../lib/repeticion";
 import diezago from "../data/diezago.json";
+import { catalogoUsgs } from "../lib/catalogoUsgs";
+import type { SismoCatalogo } from "../lib/catalogoSgc";
+
+/** Sismos de M 4,5 o más en todo el mundo en los últimos 7 días (USGS), para ver la actividad del planeta en el mapa.
+ *  Solo se muestran: el simulador sigue limitado a Colombia y sus alrededores, donde están las estaciones. */
+function useSismosMundo() {
+  const [sismos, setSismos] = useState<SismoCatalogo[]>([]);
+  useEffect(() => {
+    let ctl = new AbortController();
+    const leer = () => { ctl.abort(); ctl = new AbortController(); catalogoUsgs(7, 4.5, ctl.signal, true).then(setSismos).catch(() => { /* sin red: se queda lo que había */ }); };
+    leer();
+    const x = setInterval(leer, 5 * 60_000);
+    return () => { clearInterval(x); ctl.abort(); };
+  }, []);
+  return sismos;
+}
+const haceTxt = (s: number) => (s < 3600 ? `hace ${Math.max(1, Math.round(s / 60))} min` : s < 86400 ? `hace ${Math.round(s / 3600)} h` : `hace ${Math.round(s / 86400)} d`);
 
 /** Monitor en vivo: barra lateral con el estado y el mapa con las 137 estaciones según la intensidad que registran. */
 export default function Monitor() {
@@ -30,6 +47,10 @@ export default function Monitor() {
 
   const movil = useEsMovil();
   const [hoja, setHoja] = useState<PosHoja>("baja");
+  const mundo = useSismosMundo();
+  // durante una repetición o simulación no se muestran, para no confundirlos con el sismo en curso
+  const sismosMapa = useMemo(() => (s.escenario ? [] : mundo.map((q) => ({ ...q,
+    titulo: `M ${fmt(q.mag)} · ${q.lugar || "sin lugar"} · ${fmt(q.prof, 0)} km de profundidad · ${haceTxt(Date.now() / 1000 - q.t)} (USGS)` }))), [mundo, s.escenario]);
 
   const paneles = (<>
     <Estado enCurso={enCurso} t={vivo.t} />
@@ -56,7 +77,7 @@ export default function Monitor() {
       epicentro={vivo.epicentro} epicentroReal={vivo.epicentroReal} usuario={s.ubicacion} margenInferior={margen} enLinea={vivo.enLinea}
       ciudadDestacada={s.prefs.ciudad} etiquetasCiudad={etiquetas} ciudadesSacudidas={sacudidas} convenciones="compactas" rotularPga
       seguir={vivo.epicentroReal ?? vivo.epicentro ?? null} seguirId={s.escenario?.id ?? (s.alerta && s.alerta.fase !== "cancelada" ? s.alerta.id : null)}
-      onSismograma={setSis} titulo="Monitor en vivo de las estaciones sismológicas de Colombia" />
+      onSismograma={setSis} titulo="Monitor en vivo de las estaciones sismológicas de Colombia" mundial sismos={sismosMapa} />
   );
   const visor = sis && (
     <div className="fixed inset-0 z-[55] border-borde lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-auto lg:z-20 lg:h-[min(470px,70%)] lg:border-t">
