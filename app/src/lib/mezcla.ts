@@ -18,3 +18,17 @@ export function mezclarCatalogos(sgc: SismoCatalogo[], origenSgc: string, usgs: 
 
 /** Nombre corto de la agencia de un catálogo, para la etiqueta de cada sismo. */
 export const origenCorto = (fuente: string) => (/^Servicio Geol/i.test(fuente) ? "SGC" : fuente.split(/[\s(]/)[0] || "SGC");
+
+/**
+ * Corrige el orden latitud/longitud. El SGC escribe [lat, lon] y la API lo detectaba suponiendo que la longitud es
+ * menor que -50 (Colombia): en los sismos de otras partes del mundo que también reporta el SGC (Japón, por ejemplo),
+ * quedaban al revés, con una «latitud» de 142°. Una latitud fuera de ±90° solo puede ser una longitud: se invierten.
+ * Si ni así tienen sentido, el sismo se descarta.
+ */
+export function arreglarCoordenadas<T extends { lat: number; lon: number }>(q: T): T | null {
+  let { lat, lon } = q;
+  if (Math.abs(lat) > 90 && Math.abs(lon) <= 90) [lat, lon] = [lon, lat];
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return lat === q.lat && lon === q.lon ? q : { ...q, lat, lon };
+}
+export const arreglarLista = <T extends { lat: number; lon: number }>(l: T[]) => l.map(arreglarCoordenadas).filter((x): x is T => !!x);

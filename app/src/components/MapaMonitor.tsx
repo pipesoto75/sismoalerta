@@ -140,6 +140,9 @@ export function MapaMonitor({
       .on("start", (ev) => { if (ev.sourceEvent) cancelAnimationFrame(animacion.current); bordes.current?.setAttribute("opacity", "0"); })
       .on("zoom", (ev) => {
         vivo.current = ev.transform;
+        // gesto del dedo o el mouse: directo al SVG (fluido). Vuelo o botones: por React, para que el mapa y el tamaño
+        // de los símbolos cambien en el mismo cuadro (si no, un círculo podía verse gigante a mitad del vuelo)
+        if (!ev.sourceEvent) { setZt(ev.transform); return; }
         grupo.current?.setAttribute("transform", ev.transform.toString());
         // con la rueda no hay "fin" claro: se confirma en el siguiente cuadro sin movimiento
         if (ev.sourceEvent?.type === "wheel") { cancelAnimationFrame(cuadro); cuadro = requestAnimationFrame(() => setZt(ev.transform)); }
@@ -169,9 +172,10 @@ export function MapaMonitor({
   useEffect(() => {
     if (!zRef.current) return;
     // sin límite a los lados: el mapa da la vuelta al mundo; arriba y abajo, hasta los polos
-    if (mundial) zRef.current.scaleExtent([kMundo, 16]).translateExtent([[-Infinity, limites[0][1]], [Infinity, limites[1][1]]]);
+    // abajo se deja además el alto de la hoja del celular, para poder subir el sur del continente por encima de ella
+    if (mundial) zRef.current.scaleExtent([kMundo, 16]).translateExtent([[-Infinity, limites[0][1]], [Infinity, limites[1][1] + margenInferior / kMundo]]);
     else zRef.current.scaleExtent([0.7, 16]).translateExtent([[-Infinity, -Infinity], [Infinity, Infinity]]);
-  }, [mundial, kMundo, limites]);
+  }, [mundial, kMundo, limites, margenInferior]);
   const anchoMundo = limites[1][0] - limites[0][0];
   const copias = mundial ? [-anchoMundo, 0, anchoMundo] : [0];
   vuelta.current = (t: ZoomTransform) => {
@@ -211,6 +215,7 @@ export function MapaMonitor({
     if (clave === seguido.current) return;
     seguido.current = clave;
     if (!seguir) { if (volverAlSoltar) animarA(zoomIdentity); return; }
+    if (!Number.isFinite(seguir.lat) || !Number.isFinite(seguir.lon) || Math.abs(seguir.lat) > 85) return;
     const [x, y] = proy([seguir.lon, seguir.lat]) ?? [tam.w / 2, tam.h / 2];
     const kk = encuadre === "eje" ? 1.4 : 3.2;
     animarA(zoomIdentity.translate(tam.w / 2 - x * kk, (tam.h - margenInferior) / 2 - y * kk).scale(kk));
@@ -231,6 +236,7 @@ export function MapaMonitor({
     if (menosMovimiento) { el.call(zz.transform, t1); return; }
     const t0 = vivo.current, h = tam.h - margenInferior;
     const vista = (t: ZoomTransform) => [(tam.w / 2 - t.x) / t.k, (h / 2 - t.y) / t.k, tam.w / t.k] as [number, number, number];
+    if (![t1.x, t1.y, t1.k].every(Number.isFinite) || t1.k <= 0) return;      // nunca viajar a una vista imposible
     const ir = interpolateZoom(vista(t0), vista(t1));
     const dur = Math.min(2600, Math.max(1100, ir.duration * 1.1));
     const ini = performance.now();
@@ -359,7 +365,7 @@ export function MapaMonitor({
             return out;
           })()}
 
-          {copias.flatMap((dx) => [...sismos].sort((a, b) => (a.id === sismoElegido ? 1 : b.id === sismoElegido ? -1 : b.mag - a.mag)).map((q) => {
+          {copias.flatMap((dx) => sismos.filter((q) => Math.abs(q.lat) <= 85 && Math.abs(q.lon) <= 180).sort((a, b) => (a.id === sismoElegido ? 1 : b.id === sismoElegido ? -1 : b.mag - a.mag)).map((q) => {
             const [x0, y] = xy(q), x = x0 + dx;
             // con el mundo entero a la vista, círculos más pequeños para que no se tapen entre sí
             const r = Math.max(2.5, Math.min(30, 1.6 * Math.pow(1.75, q.mag - 1)) * (lejos ? 0.55 : 1));

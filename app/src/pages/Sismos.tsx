@@ -8,7 +8,7 @@ import { fmt } from "../components/ui";
 import { distanciaGrados, KM_POR_GRADO } from "../lib/tiempos";
 import type { SismoCatalogo } from "../lib/catalogoSgc";
 import { catalogoUsgs } from "../lib/catalogoUsgs";
-import { mezclarCatalogos, origenCorto, type SismoMezcla } from "../lib/mezcla";
+import { arreglarLista, mezclarCatalogos, origenCorto, type SismoMezcla } from "../lib/mezcla";
 import { LIMITES } from "../lib/lugares";
 import { transicion } from "../lib/transicion";
 
@@ -72,7 +72,7 @@ export default function Sismos() {
     let vivo = true;
     const clave = `sismoalerta.catalogo.${fuente}${mundial ? ".mundo" : ""}.${dias}.${mmin}`;
     let guardado: Catalogo | null = null;
-    try { const c = JSON.parse(localStorage.getItem(clave) ?? "null"); if (c?.sismos) guardado = c; } catch { /* nada guardado */ }
+    try { const c = JSON.parse(localStorage.getItem(clave) ?? "null"); if (c?.sismos) guardado = { ...c, sismos: arreglarLista(c.sismos) }; } catch { /* nada guardado */ }
     setCat(guardado);                       // al cambiar de fuente no se queda mostrando la lista de la otra
     // al volver a la app el celular tarda unos segundos en recuperar la conexión: antes de mostrar un error se
     // reintenta pronto (3 s y 10 s), y al volver a la pestaña o recuperar internet se consulta de inmediato
@@ -91,8 +91,9 @@ export default function Sismos() {
     };
     const traerUnaVez = async () => {
       setCargando(true);
-      const guardar = (d: Catalogo) => {
+      const guardar = (d0: Catalogo) => {
         fallos = 0;
+        const d = { ...d0, sismos: arreglarLista(d0.sismos) };
         setCat(d); setError(null);
         try { localStorage.setItem(clave, JSON.stringify(d)); } catch { /* lleno o privado */ }
       };
@@ -122,7 +123,7 @@ export default function Sismos() {
           const sgc = a.status === "fulfilled" ? a.value : null, us = b.status === "fulfilled" ? b.value : [];
           const nombre = sgc ? `${origenCorto(sgc.fuente)} + USGS` : "USGS (el SGC no respondió)";
           guardar({ fuente: nombre, actualizado: Date.now() / 1000, dias, mmin,
-            sismos: mezclarCatalogos(sgc?.sismos ?? [], sgc ? origenCorto(sgc.fuente) : "SGC", us) });
+            sismos: mezclarCatalogos(arreglarLista(sgc?.sismos ?? []), sgc ? origenCorto(sgc.fuente) : "SGC", us) });
         } catch { fallo("No se pudo consultar el catálogo. Se muestra lo último guardado, si hay."); }
         finally { setCargando(false); }
         return;

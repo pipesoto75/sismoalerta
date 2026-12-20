@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mezclarCatalogos, origenCorto } from "./mezcla";
+import { arreglarCoordenadas, mezclarCatalogos, origenCorto } from "./mezcla";
 
 const q = (id: string, t: number, lat: number, lon: number, mag = 4) => ({ id, t, lat, lon, prof: 10, mag, tipoMag: "ml", lugar: id });
 
@@ -15,5 +15,13 @@ describe("mezcla SGC + USGS", () => {
   it("nombra la agencia del catálogo", () => {
     expect(origenCorto("Servicio Geológico Colombiano")).toBe("SGC");
     expect(origenCorto("EMSC (respaldo)")).toBe("EMSC");
+  });
+});
+
+describe("coordenadas del SGC", () => {
+  it("invierte un sismo lejano que quedó con latitud y longitud al revés", () => {
+    expect(arreglarCoordenadas({ lat: 142.5, lon: 27.5 })).toEqual({ lat: 27.5, lon: 142.5 });
+    expect(arreglarCoordenadas({ lat: 4.8, lon: -75.7 })).toEqual({ lat: 4.8, lon: -75.7 });
+    expect(arreglarCoordenadas({ lat: 200, lon: 300 })).toBeNull();
   });
 });
