@@ -37,7 +37,7 @@ export function Layout({ children }: { children: ReactNode }) {
       </a>
       {!presentacion && <Cabecera />}
       <BannerMinimizada />
-      <main id="contenido" className={presentacion || app ? "" : "pb-24 md:pb-0"}>{children}</main>
+      <main id="contenido">{children}</main>
       {!presentacion && !app && <Pie />}
       {!presentacion && <NavMovil />}
       {pathname !== "/admin" && !presentacion && <AvisoRepeticion />}
@@ -219,7 +219,8 @@ function AvisoUbicacion() {
 
 function Pie() {
   return (
-    <footer className="mt-24 border-t border-borde">
+    // en celular y tableta la barra de pestañas fija tapa lo último de la página: el pie deja ese espacio libre
+    <footer className="mt-24 border-t border-borde pb-[calc(57px+env(safe-area-inset-bottom))] lg:pb-0">
       <div className="container-x grid gap-10 py-12 md:grid-cols-[1.4fr_1fr_1fr]">
         <div>
           <Logo />
