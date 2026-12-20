@@ -114,7 +114,7 @@ export function intensidadEnElTiempo(s: { tp: number; ts: number; mmi: number },
 }
 
 export const PRESETS: (Escenario & { nombre: string; nota: string })[] = [
-  { nombre: "10 de agosto de 2026", lat: 4.8601, lon: -76.2558, prof: 116, mag: 7.4, nota: "Intraplaca bajo Risaralda" },
+  { nombre: "10 de agosto de 2026", lat: 4.8601, lon: -76.2558, prof: 116, mag: 7.4, nota: "Intraplaca, San José del Palmar (Chocó)" },
   { nombre: "Armenia, 1999", lat: 4.461, lon: -75.724, prof: 17, mag: 6.2, nota: "Superficial, bajo el Quindío" },
   { nombre: "Murindó, 1992", lat: 6.81, lon: -76.84, prof: 15, mag: 7.1, nota: "Superficial, Atrato medio" },
   { nombre: "Quetame, 2008", lat: 4.33, lon: -73.86, prof: 10, mag: 5.9, nota: "Falla Servitá, cerca de Bogotá" },

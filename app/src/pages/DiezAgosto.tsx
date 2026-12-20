@@ -34,7 +34,7 @@ const PRIMERA = VERS[0];
 const CONFIRMA = VERS.find((v) => !v.preliminar)!;
 
 const HITOS = [
-  { t: 0, txt: `El sismo empieza a ${Math.round(EV.prof_km)} km de profundidad bajo Risaralda`, tipo: "origen" },
+  { t: 0, txt: `El sismo empieza a ${Math.round(EV.prof_km)} km de profundidad bajo San José del Palmar (Chocó)`, tipo: "origen" },
   { t: PICKS[0].t, txt: `La onda P llega a la estación ${PICKS[0].est}, casi encima del epicentro`, tipo: "p" },
   { t: PRIMERA.t, txt: "SismoAlerta envía la alerta preliminar con una sola estación", tipo: "alerta" },
   { t: CONFIRMA.t, txt: `La red confirma con ${CONFIRMA.n} estaciones`, tipo: "alerta" },
@@ -107,7 +107,7 @@ export default function DiezAgosto() {
           <p className="eyebrow">Reconstrucción con datos reales</p>
           <h1 className="h-hero mt-2 max-w-4xl">10 de agosto de 2026, {EV.hora_local.slice(0, 5)}</h1>
           <p className="muted mt-5 max-w-3xl text-[18px]">
-            Magnitud {fmt(EV.magnitud)}, epicentro bajo Risaralda, a {Math.round(EV.prof_km)} km de profundidad (USGS). Esta es la
+            Magnitud {fmt(EV.magnitud)}, epicentro en San José del Palmar (Chocó), en el límite con Risaralda, a {Math.round(EV.prof_km)} km de profundidad (USGS). Esta es la
             señal de las 137 estaciones procesada por SismoAlerta al ritmo de la nube: cinco ciclos por segundo y un segundo de
             latencia. Toque reproducir.
           </p>
@@ -116,7 +116,8 @@ export default function DiezAgosto() {
 
       <section className="mx-auto grid max-w-[1600px] gap-4 px-4 lg:h-[calc(100dvh-56px-32px)] lg:grid-cols-[1fr_380px]">
         {/* mapa con las estaciones encendiéndose según la intensidad real que registraron */}
-        <div className="flex min-h-[520px] flex-col overflow-hidden rounded-lg border border-borde">
+        {/* en el celular el mapa no ocupa toda la pantalla: queda espacio arriba, abajo y a los lados para deslizar la página */}
+        <div className="mx-2 flex h-[60dvh] min-h-[360px] flex-col overflow-hidden rounded-lg border border-borde sm:mx-0 lg:h-auto lg:min-h-[520px]">
           <MapaMonitor key={encuadre} encuadre={encuadre} className="relative flex-1" intensidades={mmiAhora} pgas={pgaPico}
             epicentro={alerta && alerta.fase === "confirmada" ? alerta : null} epicentroReal={t >= 0 ? EV : null}
             frentes={frentes} usuario={ubicacion} ciudadDestacada={ciudad} ciudadesSacudidas={sacudidas}
