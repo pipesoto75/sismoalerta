@@ -1,5 +1,5 @@
 import { tieneDatosVivo } from "../lib/vivoSismograma";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { geoCircle, geoMercator, geoPath } from "d3-geo";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
@@ -92,6 +92,10 @@ export function MapaMonitor({
   const zRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
   const [tam, setTam] = useState({ w: 800, h: 900 });
   const [zt, setZt] = useState<ZoomTransform>(zoomIdentity);
+  const idBase = useId().replace(/:/g, "");
+  // vuelta al mundo: si el centro de la vista se sale del mundo por un lado, se corre una vuelta completa (el mapa se
+  // dibuja tres veces seguidas, así que el salto no se nota). Lo usa el evento "end" del zoom.
+  const vuelta = useRef<(t: ZoomTransform) => void>(() => {});
   // Mientras se arrastra o se pellizca, el mapa se mueve escribiendo la transformación directo en el SVG (sin pasar por
   // React, que redibujaría cientos de elementos en cada cuadro y lo hacía sentir trabado). Al soltar se actualiza el
   // estado, y con él el tamaño de los símbolos y los rótulos de los bordes.
@@ -134,7 +138,7 @@ export function MapaMonitor({
         // con la rueda no hay "fin" claro: se confirma en el siguiente cuadro sin movimiento
         if (ev.sourceEvent?.type === "wheel") { cancelAnimationFrame(cuadro); cuadro = requestAnimationFrame(() => setZt(ev.transform)); }
       })
-      .on("end", (ev) => { bordes.current?.setAttribute("opacity", "1"); setZt(ev.transform); });
+      .on("end", (ev) => { bordes.current?.setAttribute("opacity", "1"); setZt(ev.transform); vuelta.current(ev.transform); });
     zRef.current = z;
     const el = svg.current;
     select(el).call(z).on("dblclick.zoom", null);
@@ -158,9 +162,18 @@ export function MapaMonitor({
   // reconstrucción, la región, como antes
   useEffect(() => {
     if (!zRef.current) return;
-    if (mundial) zRef.current.scaleExtent([kMundo, 16]).translateExtent(limites);
+    // sin límite a los lados: el mapa da la vuelta al mundo; arriba y abajo, hasta los polos
+    if (mundial) zRef.current.scaleExtent([kMundo, 16]).translateExtent([[-Infinity, limites[0][1]], [Infinity, limites[1][1]]]);
     else zRef.current.scaleExtent([0.7, 16]).translateExtent([[-Infinity, -Infinity], [Infinity, Infinity]]);
   }, [mundial, kMundo, limites]);
+  const anchoMundo = limites[1][0] - limites[0][0];
+  const copias = mundial ? [-anchoMundo, 0, anchoMundo] : [0];
+  vuelta.current = (t: ZoomTransform) => {
+    if (!mundial || !svg.current || !zRef.current) return;
+    const cx = (tam.w / 2 - t.x) / t.k;
+    const n = cx < limites[0][0] ? Math.ceil((limites[0][0] - cx) / anchoMundo) : cx > limites[1][0] ? -Math.ceil((cx - limites[1][0]) / anchoMundo) : 0;
+    if (n) select(svg.current).call(zRef.current.transform, zoomIdentity.translate(t.x - n * anchoMundo * t.k, t.y).scale(t.k));
+  };
 
   const k = zt.k;
   // lejos (mundo entero) se dibuja la versión liviana del mapa; cerca, la detallada
@@ -180,7 +193,8 @@ export function MapaMonitor({
   const { meridianos, paralelos } = useMemo(() => {
     const meridianos: number[] = [], paralelos: number[] = [];
     const [lo0, lo1, la0, la1] = mundial || paso > 2 ? [-180, 180, -80, 80] : [-84, -60, -8, 16];
-    for (let x = Math.ceil(lo0 / paso) * paso; x <= lo1; x += paso) meridianos.push(x);
+    // en el mundo entero, 180° E y 180° O son la misma línea: se dibuja una sola vez
+    for (let x = Math.ceil(lo0 / paso) * paso; lo1 === 180 ? x < lo1 : x <= lo1; x += paso) meridianos.push(x);
     for (let y = Math.ceil(la0 / paso) * paso; y <= la1; y += paso) paralelos.push(y);
     return { meridianos, paralelos };
   }, [paso, mundial]);
@@ -214,7 +228,7 @@ export function MapaMonitor({
     if (!svg.current) return null;
     const r = svg.current.getBoundingClientRect();
     const ll = proy.invert?.(vivo.current.invert([cx - r.left, cy - r.top]));
-    return ll ? { lon: ll[0], lat: ll[1] } : null;
+    return ll ? { lon: ((((ll[0] + 180) % 360) + 360) % 360) - 180, lat: ll[1] } : null;
   };
 
   // barra de escala: el mayor de 25/50/100/200/400 km que quepa en ~120 px
@@ -251,15 +265,19 @@ export function MapaMonitor({
           ))}
         </defs>
         <g ref={grupo} transform={vivo.current.toString()}>
-          {fondo.map((f) => (
-            <path key={f.id} d={f.d} fill={f.colombia ? C.tierra : C.vecino} vectorEffect="non-scaling-stroke"
-              stroke={C.frontera} strokeOpacity={f.colombia ? 1 : 0.6} strokeWidth={f.colombia ? 1 : 0.6} strokeLinejoin="round" />
-          ))}
-          {/* retícula de coordenadas */}
-          {meridianos.map((x) => { const a = proy([x, 84]) ?? [0, 0], b = proy([x, -80]) ?? [0, 0];
-            return <line key={`m${x}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1} vectorEffect="non-scaling-stroke" />; })}
-          {paralelos.map((y) => { const a = proy([-180, y]) ?? [0, 0], b = proy([180, y]) ?? [0, 0];
-            return <line key={`p${y}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1} vectorEffect="non-scaling-stroke" />; })}
+          <g id={idBase}>
+            {fondo.map((f) => (
+              <path key={f.id} d={f.d} fill={f.colombia ? C.tierra : C.vecino} vectorEffect="non-scaling-stroke"
+                stroke={C.frontera} strokeOpacity={f.colombia ? 1 : 0.6} strokeWidth={f.colombia ? 1 : 0.6} strokeLinejoin="round" />
+            ))}
+            {/* retícula de coordenadas */}
+            {meridianos.map((x) => { const a = proy([x, 84]) ?? [0, 0], b = proy([x, -80]) ?? [0, 0];
+              return <line key={`m${x}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1} vectorEffect="non-scaling-stroke" />; })}
+            {paralelos.map((y) => { const a = proy([-180, y]) ?? [0, 0], b = proy([180, y]) ?? [0, 0];
+              return <line key={`p${y}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ECECE8" strokeOpacity=".05" strokeWidth={1} vectorEffect="non-scaling-stroke" />; })}
+          </g>
+          {/* el mundo otra vez a cada lado, para dar la vuelta */}
+          {copias.filter((dx) => dx).map((dx) => <use key={dx} href={`#${idBase}`} x={dx} />)}
 
           {frentes && (
             <g>
@@ -314,13 +332,13 @@ export function MapaMonitor({
             return out;
           })()}
 
-          {[...sismos].sort((a, b) => (a.id === sismoElegido ? 1 : b.id === sismoElegido ? -1 : b.mag - a.mag)).map((q) => {
-            const [x, y] = xy(q);
+          {copias.flatMap((dx) => [...sismos].sort((a, b) => (a.id === sismoElegido ? 1 : b.id === sismoElegido ? -1 : b.mag - a.mag)).map((q) => {
+            const [x0, y] = xy(q), x = x0 + dx;
             // con el mundo entero a la vista, círculos más pequeños para que no se tapen entre sí
             const r = Math.max(2.5, Math.min(30, 1.6 * Math.pow(1.75, q.mag - 1)) * (lejos ? 0.55 : 1));
             const sel = q.id === sismoElegido;
             return (
-              <g key={q.id} transform={`translate(${x} ${y}) scale(${1 / k})`} className={onSismo ? "cursor-pointer" : ""}
+              <g key={`${q.id}${dx}`} transform={`translate(${x} ${y}) scale(${1 / k})`} className={onSismo ? "cursor-pointer" : ""}
                 onClick={(ev) => { if (onSismo) { ev.stopPropagation(); onSismo(q.id); } }}>
                 {q.titulo && <title>{q.titulo}</title>}
                 {sel && <circle r={r + 7} fill="none" stroke="#fff" strokeWidth={1.6} />}
@@ -328,7 +346,7 @@ export function MapaMonitor({
                 <circle r={r} fill={colorProfundidad(q.prof)} fillOpacity={sel ? 0.95 : 0.6} stroke={sel ? "#fff" : "#0B0D10"} strokeWidth={sel ? 1.8 : 0.8} />
               </g>
             );
-          })}
+          }))}
 
           {puntos.map((p) => {
             const [x, y] = xy(p);
@@ -385,7 +403,7 @@ export function MapaMonitor({
 
         {/* rótulos de coordenadas en los bordes (fuera del grupo con zoom, para que no escalen) */}
         <g ref={bordes} fontFamily={MONO} fontSize={10.5} fill="#ECECE8" fillOpacity=".38" stroke={C.mar} strokeWidth={3} paintOrder="stroke">
-          {meridianos.map((x) => { const p = zt.apply(proy([x, 0]) ?? [0, 0]); return p[0] > 30 && p[0] < tam.w - 30 ? <text key={x} x={p[0]} y={tam.h - 6} textAnchor="middle">{Math.abs(x)}°{x < 0 ? "O" : x > 0 ? "E" : ""}</text> : null; })}
+          {copias.flatMap((dx) => meridianos.map((x) => { const q = proy([x, 0]) ?? [0, 0]; const p = zt.apply([q[0] + dx, q[1]]); return p[0] > 30 && p[0] < tam.w - 30 ? <text key={`${x}${dx}`} x={p[0]} y={tam.h - 6} textAnchor="middle">{Math.abs(x) === 180 ? 180 : Math.abs(x)}°{x < 0 && x > -180 ? "O" : x > 0 && x < 180 ? "E" : ""}</text> : null; }))}
           {paralelos.map((y) => { const p = zt.apply(proy([-70, y]) ?? [0, 0]); return p[1] > 20 && p[1] < tam.h - 24 ? <text key={y} x={6} y={p[1] + 3.5} textAnchor="start">{Math.abs(y)}°{y >= 0 ? "N" : "S"}</text> : null; })}
         </g>
       </svg>
