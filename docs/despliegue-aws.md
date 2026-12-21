@@ -37,8 +37,8 @@ bash scripts/desplegar.sh         # cdk bootstrap + cdk deploy (≈ 10 min la pr
 | Recurso | Configuración |
 |---|---|
 | Kinesis Data Streams | `sismoalerta`, 1 shard aprovisionado, retención 24 h |
-| ECS Fargate | Servicio `detector` (0,5 vCPU, 1 GB, x86_64) en subred pública, sin NAT Gateway |
-| DynamoDB | `sismoalerta-sismos` (catálogo) y `sismoalerta-conexiones` (WebSocket), bajo demanda |
+| ECS Fargate | Servicios `detector` (1 vCPU, 2 GB) e `ingesta` (0,25 vCPU, 0,5 GB, apagada por defecto), x86_64, en subred pública, sin NAT Gateway |
+| DynamoDB | `sismoalerta-sismos`, `sismoalerta-conexiones` (WebSocket) y `sismoalerta-suscripciones` (Web Push), bajo demanda |
 | EventBridge | Bus `sismoalerta`, regla `SismoDetectado` → Lambda de difusión |
 | API Gateway WebSocket | Etapa `demo`; Lambdas de conexión, desconexión y difusión (ARM) |
 

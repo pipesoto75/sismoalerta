@@ -25,13 +25,16 @@ Se usó la red completa del SGC de ese día (137 estaciones reales). La tabla da
 | 1,3 s (paquetes de 0,5 s y ruta rápida) | 15,3 s | **13,4** | 14,8 | 16,6 | 32,1 | 29,8 | 46,8 |
 | 2,3 s (paquetes de 1 s) | 16,3 s | **12,4** | 13,8 | 15,6 | 31,1 | 28,8 | 45,8 |
 | 4,7 s (registros de 512 B por acceso directo) | 18,7 s | **10,0** | 11,4 | 13,2 | 28,7 | 26,4 | 43,4 |
-| 14,7 s (retraso típico de los datos públicos hoy) | 28,7 s | **0** | 1,4 | 3,2 | 18,7 | 16,4 | 33,4 |
-| 30,7 s (los más lentos de hoy) | 44,7 s | **−16** | −14,6 | −12,8 | 2,7 | 0,4 | 17,4 |
+| 14,7 s (estaciones públicas lentas) | 28,7 s | **0** | 1,4 | 3,2 | 18,7 | 16,4 | 33,4 |
+| 30,7 s (caso extremo) | 44,7 s | **−16** | −14,6 | −12,8 | 2,7 | 0,4 | 17,4 |
 
 En ningún escenario hubo falsas alarmas.
 
-Cada segundo de retraso es casi exactamente un segundo menos de aviso. Aun con la red completa, el retraso de los datos
-públicos deja a Pereira sin aviso. Además, hoy solo unas pocas estaciones del SGC son públicas y ninguna está en el Eje
+**Medición en vivo (19 de diciembre de 2026):** el retraso de la fuente de las estaciones públicas tuvo una mediana de
+**6,6 s**; las más rápidas, 1,3–1,5 s, y las más lentas, 16–20 s.
+
+Cada segundo de retraso es casi exactamente un segundo menos de aviso. Con 14,7 s de retraso, Pereira se queda sin aviso
+aun con la red completa. Además, hoy solo unas pocas estaciones del SGC son públicas y ninguna está en el Eje
 Cafetero. Por eso el acceso directo a la red del SGC, que se pidió por derecho de petición, es lo que más segundos gana.
 Ninguna optimización en la nube lo reemplaza.
 

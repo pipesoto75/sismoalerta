@@ -1,18 +1,13 @@
 # Hoja de ruta
 
-## Hacia la charla del 21 de diciembre de 2026
+## Hecho hasta la charla del 21 de diciembre de 2026
 
-| Fecha | Tarea | Estado |
-|---|---|---|
-| 11 dic. | Detector, asociador y pruebas | ✅ |
-| 11 dic. | Validación con 137 estaciones reales del 10 de agosto | ✅ |
-| 12 dic. | Cuenta de AWS, seguridad y herramientas | 🔲 |
-| 13–14 dic. | Infraestructura con CDK: Kinesis, ECR, DynamoDB, EventBridge, S3 | 🔲 |
-| 15–16 dic. | Servicios en Fargate y primera réplica en la nube | 🔲 |
-| 17–18 dic. | WebSocket, app en Amplify con mapa y cuenta regresiva; sirena con Raspberry Pi | 🔲 |
-| 19 dic. | Prueba de carga, medición de latencias y video de respaldo | 🔲 |
-| 20 dic. | Ensayo general | 🔲 |
-| 21 dic. | Charla "30 segundos" | 🔲 |
+- Detector, asociador y pruebas; réplica con 137 estaciones reales del 10 de agosto.
+- Infraestructura en AWS con CDK: Kinesis, Fargate, EventBridge, DynamoDB, Lambda y API Gateway.
+- App web con monitor en vivo, simulador, catálogo, reconstrucción y notificaciones push.
+- Medición de la latencia por tramos.
+
+No se construyó la sirena física con Raspberry Pi.
 
 ## Después de la charla
 
