@@ -76,7 +76,7 @@ def feature_sgc(f):
     if len(g) < 2 or p.get("mag") is None:
         return None
     a, b = float(g[0]), float(g[1])
-    lat, lon = (b, a) if abs(a) > 90 else (a, b) if abs(b) > 90 else (a, b) if (-90 <= a <= 90 and b < -50) else (b, a)  # fuera de ±90° solo puede ser la longitud
+    lat, lon = (b, a) if (abs(a) > 90 or (abs(b) <= 90 and -82 <= a <= -66 and -5 <= b <= 14)) else (a, b)  # orden del SGC: [lat, lon] (v2)
     t = _hora_feed(p)
     if t is None:
         return None
