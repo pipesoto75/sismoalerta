@@ -134,20 +134,26 @@ export function MapaMonitor({
   useEffect(() => {
     if (!svg.current) return;
     // Un dedo (o el mouse) mueve el mapa; dos dedos o la rueda acercan. Para bajar por la página se desliza fuera del mapa.
-    let cuadro = 0;
+    let cuadro = 0, kConfirmado = 1;
     const z = zoom<SVGSVGElement, unknown>().scaleExtent([0.7, 16])
       .filter((ev: Event) => {
         if (ev.type.startsWith("touch")) return true;
         const m = ev as MouseEvent;
         return (!m.ctrlKey || ev.type === "wheel") && !m.button;
       })
-      .on("start", (ev) => { if (ev.sourceEvent) cancelAnimationFrame(animacion.current); bordes.current?.setAttribute("opacity", "0"); })
+      .on("start", (ev) => { if (ev.sourceEvent) cancelAnimationFrame(animacion.current); kConfirmado = ev.transform.k; bordes.current?.setAttribute("opacity", "0"); })
       .on("zoom", (ev) => {
         vivo.current = ev.transform;
         // gesto del dedo o el mouse: directo al SVG (fluido). Vuelo o botones: por React, para que el mapa y el tamaño
         // de los símbolos cambien en el mismo cuadro (si no, un círculo podía verse gigante a mitad del vuelo)
         if (!ev.sourceEvent) { setZt(ev.transform); return; }
         grupo.current?.setAttribute("transform", ev.transform.toString());
+        // al pellizcar (cambia el zoom) los símbolos se reajustan una vez por cuadro, para que «Usted» y los círculos no
+        // crezcan con el mapa; al solo arrastrar no hace falta y el movimiento sigue sin pasar por React
+        if (Math.abs(ev.transform.k - kConfirmado) / kConfirmado > 0.03) {
+          kConfirmado = ev.transform.k;
+          cancelAnimationFrame(cuadro); cuadro = requestAnimationFrame(() => setZt(vivo.current));
+        }
         // con la rueda no hay "fin" claro: se confirma en el siguiente cuadro sin movimiento
         if (ev.sourceEvent?.type === "wheel") { cancelAnimationFrame(cuadro); cuadro = requestAnimationFrame(() => setZt(ev.transform)); }
       })

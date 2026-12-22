@@ -9,8 +9,8 @@ authors:
     given-names: "Andrés Felipe"
     affiliation: "Universidad Tecnológica de Pereira"
     email: "andresfelipe.soto@utp.edu.co"
-version: 0.3.0
-date-released: 2026-12-11
+version: 1.0.0
+date-released: 2026-12-21
 license: MIT
 keywords:
   - alerta sísmica temprana

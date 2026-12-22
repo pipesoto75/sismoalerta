@@ -2,6 +2,21 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Versión 1.0.0 (21 de diciembre)
+
+Reúne todo lo de abajo y, además:
+
+- **Mapa del mundo completo**, que da la vuelta al deslizar, con los sismos de M 4,5+ de los últimos 7 días y su ficha.
+- **Mapa táctil:** se mueve con un dedo, sin redibujar durante el gesto. Los símbolos conservan su tamaño al pellizcar.
+- **Vuelo suave** al sismo elegido; al cerrarlo, el mapa se queda donde estaba.
+- **Catálogo combinado SGC + USGS** sin eventos repetidos. Si una fuente falla, el nombre lo indica.
+- **USGS mundial más rápido**, con sus resúmenes ya preparados en vez de una consulta a la medida.
+- **Coordenadas del SGC** corregidas en los sismos lejanos, que salían con latitud y longitud invertidas.
+- **La repetición del 10 de agosto** usa los registros hasta +235 s; antes se cortaba a los 90 s.
+- **Filtros, selección y vista del mapa** se conservan al cambiar de pestaña.
+- **Celular:** margen para deslizar en la página del 10 de agosto y pie de página visible sobre la barra de pestañas.
+- **README** y documentación actualizados.
+
 ## Ganarle segundos al sismo (19 de diciembre)
 
 Presupuesto de latencia completo y resultados en `docs/latencia.md`.
@@ -29,7 +44,7 @@ Presupuesto de latencia completo y resultados en `docs/latencia.md`.
 - **Monitor en «0 estaciones» después de desplegar:** cada despliegue devolvía la ingesta a 0. `desplegar.sh` ahora la
   vuelve a encender si el modo era «vivo» (`scripts/aplicar_vivo_desplegar.py` lo agrega).
 
-## Versión 1.0 (17 de diciembre)
+## Versión 1.0.0-rc.2 (17 de diciembre)
 
 - **Notificaciones push con la app cerrada.** Al activar las alertas (o desde Ajustes) el teléfono pide permiso de
   notificaciones. Cuando hay una alerta, una cancelación o un simulacro de la charla, llega una notificación con

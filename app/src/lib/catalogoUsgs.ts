@@ -20,8 +20,34 @@ export function leerUsgs(f: unknown): SismoCatalogo | null {
   };
 }
 
+/**
+ * Resúmenes del USGS para todo el planeta: archivos fijos servidos por su CDN, comprimidos y en caché. Responden en
+ * menos de un segundo, mientras que la consulta FDSN de todo el mundo puede tardar más de 10 s (y en datos móviles
+ * se cortaba por el plazo, dejando la lista de hace horas). Se elige el más pequeño que cubra los días y la magnitud.
+ */
+export const URL_RESUMEN_USGS = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/";
+export function resumenUsgs(dias: number, mmin: number): string {
+  const periodo = dias <= 1 ? "day" : dias <= 7 ? "week" : "month";
+  // el resumen de un mes con M 1+ pesa decenas de MB: para 30 días el mínimo es M 2,5
+  const m = mmin >= 4.5 ? "4.5" : mmin >= 2.5 || periodo === "month" ? "2.5" : "1.0";
+  return `${URL_RESUMEN_USGS}${m}_${periodo}.geojson`;
+}
+
 /** `mundial`: todo el planeta (sin la caja de Colombia), para cuando se desmarca «Solo Colombia». */
 export async function catalogoUsgs(dias: number, mmin: number, senal?: AbortSignal, mundial = false): Promise<SismoCatalogo[]> {
+  if (mundial) {
+    try {
+      const r = await fetch(resumenUsgs(dias, mmin), { signal: senal });
+      if (!r.ok) throw new Error(String(r.status));
+      const d = (await r.json()) as { features?: unknown[] };
+      const desde = Date.now() / 1000 - dias * 86400;
+      return (d.features ?? []).map(leerUsgs).filter((x): x is SismoCatalogo => !!x && x.t >= desde && x.mag >= mmin)
+        .sort((a, b) => b.t - a.t).slice(0, 1000);
+    } catch (e) {
+      if (senal?.aborted) throw e;      // si se acabó el plazo no se intenta la consulta lenta
+      /* si el resumen falla, la consulta FDSN de siempre */
+    }
+  }
   const inicio = new Date(Date.now() - dias * 86400_000).toISOString().slice(0, 19);
   const q = new URLSearchParams({ ...(mundial ? {} : Object.fromEntries(Object.entries(CAJA).map(([k, v]) => [k, String(v)]))),
     starttime: inicio, minmagnitude: String(mmin), format: "geojson", orderby: "time", limit: "1000" });

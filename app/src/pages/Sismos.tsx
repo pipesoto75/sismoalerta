@@ -101,7 +101,7 @@ export default function Sismos() {
       };
       const usgs = async (nombre: string) => {
         const ctl = new AbortController();
-        const plazo = setTimeout(() => ctl.abort(), 12000);
+        const plazo = setTimeout(() => ctl.abort(), 25000);
         const sismos = await catalogoUsgs(dias, mmin, ctl.signal, mundial).finally(() => clearTimeout(plazo));
         if (vivo) guardar({ fuente: nombre, actualizado: Date.now() / 1000, dias, mmin, sismos });
       };
@@ -117,13 +117,15 @@ export default function Sismos() {
       // SGC + USGS: los dos a la vez; si uno falla, se muestra el otro
       if (fuente === "mixto") {
         const ctl = new AbortController();
-        const plazo = setTimeout(() => ctl.abort(), 12000);
+        const plazo = setTimeout(() => ctl.abort(), 25000);
         const [a, b] = await Promise.allSettled([sgcApi(), catalogoUsgs(dias, mmin, ctl.signal, mundial).finally(() => clearTimeout(plazo))]);
         if (!vivo) return;
         try {
           if (a.status === "rejected" && b.status === "rejected") throw new Error("sin datos");
           const sgc = a.status === "fulfilled" ? a.value : null, us = b.status === "fulfilled" ? b.value : [];
-          const nombre = sgc ? `${origenCorto(sgc.fuente)} + USGS` : "USGS (el SGC no respondió)";
+          // si una de las dos fuentes falla, el nombre lo dice (antes decía «SGC + USGS» aunque el USGS no hubiera llegado)
+          const nombre = sgc && b.status === "fulfilled" ? `${origenCorto(sgc.fuente)} + USGS`
+            : sgc ? `${origenCorto(sgc.fuente)} (el USGS no respondió)` : "USGS (el SGC no respondió)";
           guardar({ fuente: nombre, actualizado: Date.now() / 1000, dias, mmin,
             sismos: mezclarCatalogos(arreglarLista(sgc?.sismos ?? []), sgc ? origenCorto(sgc.fuente) : "SGC", us) });
         } catch { fallo("No se pudo consultar el catálogo. Se muestra lo último guardado, si hay."); }
@@ -324,6 +326,7 @@ export default function Sismos() {
       {cat && (
         <p className="text-[12px] leading-snug text-hueso/55">
           {fuente === "mixto" && <>Se combinan dos catálogos: el del SGC para Colombia y el del USGS para el resto; si un sismo aparece en los dos (menos de 90 s y 150 km de diferencia) se muestra el del SGC. </>}
+          {mundial && dias > 7 && mmin < 2.5 && <>Para 30 días en todo el mundo, el USGS publica solo los sismos de M 2,5 o más. </>}
           Fuente: {cat.fuente}{cat.fuente === "Servicio Geológico Colombiano" ? " (feeds públicas de su página de sismos)" : ""}.{dias > 5 && cat.fuente === "Servicio Geológico Colombiano" && " Para más de 5 días el SGC publica solo los sismos destacados."}{!cat.fuente.startsWith("Servicio") && (cat.sismos.some((q) => /^SGC/i.test(q.agencia ?? ""))
             ? ` ${cat.sismos.filter((q) => /^SGC/i.test(q.agencia ?? "")).length} de ${cat.sismos.length} sismos los calculó el SGC y los reenvió al EMSC; los demás son de otras agencias.`
             : ` Las magnitudes y lugares del ${cat.fuente.split(" ")[0]} pueden diferir de los del SGC.`)} Localizaciones y magnitudes preliminares: pueden cambiar cuando el SGC las revisa. Se actualiza cada minuto
