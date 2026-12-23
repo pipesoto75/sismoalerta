@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import boto3
 from botocore.config import Config
-from . import estaciones as E
+from . import config as C, estaciones as E
 from .detector import Detector
 from . import intensidad
 from .asociador import Asociador
@@ -258,6 +258,18 @@ class Servicio:
                         "PRELIMINAR" if s.preliminar else ("CANCELADA" if s.cancelado else "red"), len(s.estaciones), ahora - s.origen)
         return cambios[-1] if cambios else None
 
+    def merece_alerta(self, s) -> bool:
+        """¿Se avisa al público? Sí, si la magnitud estimada llega al mínimo, o si es una alerta preliminar (tiene su
+        propio filtro, más estricto, y aún no tiene magnitud). Un sismo ya avisado se sigue actualizando y su
+        cancelación siempre llega; uno que nunca se avisó tampoco anuncia su cancelación."""
+        avisados = self.__dict__.setdefault("_avisados", set())
+        if s.id in avisados:
+            return True
+        if s.cancelado or not (s.preliminar or (s.magnitud is not None and s.magnitud >= C.MAG_MIN_ALERTA)):
+            return False
+        avisados.add(s.id)
+        return True
+
     def publicar(self, s, ahora):
         """Publica una versión del sismo. Cada canal falla por separado: un error en el catálogo o en EventBridge
         no puede impedir que la alerta llegue a los navegadores (en la réplica del 16 de diciembre, la profundidad
@@ -268,22 +280,26 @@ class Servicio:
                      aviso="Prototipo académico. La información oficial es la del SGC y la UNGRD.")
         sismo = _sin_nan(sismo)
         cuerpo = json.dumps(sismo, allow_nan=False)        # JSON estricto: los navegadores rechazan NaN
+        avisar = self.merece_alerta(s)
         # 1) ruta rápida: directo a los navegadores, en paralelo con todo lo demás
-        self.difusor.submit(self._difundir, {"tipo": "sismo", "ruta": "directa", **sismo})
+        if avisar:
+            self.difusor.submit(self._difundir, {"tipo": "sismo", "ruta": "directa", **sismo})
         # 2) y 3) EventBridge (otros canales y la Lambda de respaldo) y catálogo, en un hilo aparte y en orden: el ciclo
         # sigue leyendo Kinesis y la siguiente versión de la alerta no espera estas llamadas
-        self.lento.submit(self._publicar_lento, sismo, cuerpo)
+        self.lento.submit(self._publicar_lento, sismo, cuerpo, avisar)
         # métrica en formato EMF: CloudWatch la convierte en métrica sin llamadas extra
         print(json.dumps({"_aws": {"Timestamp": int(ahora * 1000), "CloudWatchMetrics": [{
             "Namespace": "SismoAlerta", "Dimensions": [[]],
             "Metrics": [{"Name": "LatenciaAlertaS", "Unit": "Seconds"}]}]},
             "LatenciaAlertaS": sismo["latencia_desde_origen_s"], "id": sismo["id"], "version": sismo["version"]}))
-        log.warning("SISMO %s v%d M%s %.2f,%.2f", sismo["id"], sismo["version"], sismo["magnitud"], sismo["lat"], sismo["lon"])
+        log.warning("SISMO %s v%d M%s %.2f,%.2f%s", sismo["id"], sismo["version"], sismo["magnitud"], sismo["lat"], sismo["lon"],
+                    "" if avisar else " (solo registro: por debajo de la magnitud mínima)")
 
-    def _publicar_lento(self, sismo, cuerpo):
+    def _publicar_lento(self, sismo, cuerpo, avisar=True):
         try:
-            self.ev.put_events(Entries=[dict(Source="sismoalerta.detector", DetailType="SismoDetectado",
-                                             Detail=cuerpo, EventBusName=self.bus)])
+            if avisar:                 # EventBridge dispara las notificaciones y la difusión de respaldo
+                self.ev.put_events(Entries=[dict(Source="sismoalerta.detector", DetailType="SismoDetectado",
+                                                 Detail=cuerpo, EventBusName=self.bus)])
         except Exception:
             log.exception("EventBridge falló para %s v%d", sismo["id"], sismo["version"])
         if self.ddb is not None:

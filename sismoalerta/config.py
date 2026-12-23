@@ -25,6 +25,9 @@ DISPERSION_MAG_MAX = 0.7     # desviación máxima entre las magnitudes de cada 
 MARGEN_VECINAS_KM = 60.0     # para contar estaciones silenciosas se mira hasta la más lejana + este margen
 RADIO_DENSIDAD_KM = 250.0    # para alertar con solo 4 estaciones debe haber red densa alrededor del epicentro:
 MIN_SILENCIOSAS_CERCA = 6    # al menos 6 estaciones activas sin detección a menos de este radio
+MAG_MIN_ALERTA = 4.0         # por debajo de esta magnitud estimada el sismo solo se registra: ni sirena ni notificaciones.
+                             # Los primeros segundos subestiman (10 de agosto: M 4,8 en la primera confirmación, 7,4 real),
+                             # por eso el mínimo es bajo. Si una versión posterior lo supera, la alerta sale en ese momento.
 MARGEN_CUENTA_S = 1.0        # margen de seguridad de la cuenta regresiva: 1 s + 2 × RMS
 # --- alerta preliminar de una estación (onsite, Kanamori 2005; Böse et al. 2009)
 PRELIM_PD_M = 2e-4           # Pd mínimo (m) = 0,02 cm tras 1 s. Sismo del 10 ago: CM.PAL 0,037 cm; ruido y estaciones

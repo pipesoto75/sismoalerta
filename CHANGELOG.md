@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones según [SemVer](https://semver.org/lang/es/).
 
+## Sin publicar
+
+- **Magnitud mínima para avisar (M 4,0).** El detector en vivo hacía sonar la alerta y enviaba notificaciones con
+  cualquier detección de 5 estaciones, aunque estimara M 1,8. Ahora las de menos de M 4,0 solo se registran. Si una
+  versión posterior supera el mínimo, la alerta sale en ese momento.
+
 ## Versión 1.0.0 (21 de diciembre)
 
 Reúne todo lo de abajo y, además:
